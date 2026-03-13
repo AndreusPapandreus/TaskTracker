@@ -1,0 +1,53 @@
+# =========================
+# Xcode
+# =========================
+
+## User settings
+xcuserdata/
+*.xcuserdatad/
+*.xcuserstate
+
+## Derived data
+DerivedData/
+.build/
+
+## Build
+build/
+*.ipa
+*.dSYM.zip
+*.dSYM
+
+## SwiftPM
+.swiftpm/
+Package.resolved
+
+# =========================
+# CocoaPods
+# =========================
+
+Pods/
+Podfile.lock
+
+# =========================
+# Carthage
+# =========================
+
+Carthage/Build/
+
+# =========================
+# Fastlane
+# =========================
+
+fastlane/report.xml
+fastlane/Preview.html
+fastlane/screenshots/**/*.png
+fastlane/test_output/
+
+# =========================
+# Misc
+# =========================
+
+.DS_Store
+*.swp
+*.lock
+
