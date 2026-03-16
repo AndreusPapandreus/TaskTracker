@@ -24,13 +24,13 @@ public struct CreateTaskFeature {
         var task: Task
         let taskCategories: [TaskCategory]
     }
-    public enum Action: BindableAction {
+    public enum Action: BindableAction, Equatable {
         case submit
         case cancel
         case binding(BindingAction<State>)
         case delegate(Delegate)
         
-        public enum Delegate {
+        public enum Delegate: Equatable {
             case onSaved(task: Task, shouldUpdate: Bool)
             case onCancelled
             case createCategory
@@ -143,6 +143,12 @@ struct CreateTaskView: View {
                         .disabled(!store.task.hasDueDate)
                     }
                 }
+                
+                if store.task.category?.isProtected == false || store.task.category == nil {
+                    Section("Security") {
+                        Toggle("Protect with biometrics/passcode", isOn: $store.task.isProtected)
+                    }
+                }
             }
         }
         .hideKeyboardOnTap()
@@ -154,22 +160,20 @@ struct CreateTaskView: View {
             store.task.category = category
         } label: {
             HStack {
-                Label(category?.name ?? "None", systemImage: "folder.fill")
-                
+                Label(category?.name ?? "None", systemImage: category?.isProtected ?? false ? "lock" : "folder.fill")
                 Spacer()
-                
                 if store.task.category == category {
                     Image(systemName: "checkmark.circle.fill")
                         .foregroundStyle(.green)
                 }
             }
-            .contentShape(.buttonBorder)
             .padding(.vertical, 6)
             .padding(.horizontal, 10)
             .background(
                 RoundedRectangle(cornerRadius: 8)
                     .fill(store.task.category == category ? Color.green.opacity(0.15) : Color.clear)
             )
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
 

@@ -14,12 +14,13 @@ public typealias CategoryEntityCoreDataClassSet = NSSet
 
 @objc(CategoryEntity)
 public class CategoryEntity: NSManagedObject {
-    @NSManaged public var id: UUID?
+    @NSManaged public var id: UUID
     @NSManaged public var name: String?
     @NSManaged public var categoryDescription: String?
     @NSManaged public var colorHex: String?
-    
     @NSManaged public var tasks: NSSet?
+    @NSManaged public var isProtected: Bool
+    @NSManaged public var timeStamp: Double
 }
 
 extension CategoryEntity: Identifiable {

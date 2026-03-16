@@ -5,18 +5,20 @@
 //  Created by Andrii Sachok on 08.03.2026.
 //
 
-import Foundation
+import SwiftUI
 import ComposableArchitecture
 import Domain
 import Repositories
 
-enum HomeError: Error, Equatable {
-    case networkIssue
-    case retrieveFailed(String)
-    case unknown(String)
+public struct HomeError: Error, Equatable {
+    var title: String
+    var description: String?
+    var code: UInt16?
+    
+    static let unknown: Self = HomeError(title: "Unknown", description: nil, code: nil)
 }
 
-@Reducer(state: .equatable)
+@Reducer(state: .equatable, action: .equatable)
 public enum Destination {
     case taskCreation(CreateTaskFeature)
     case categoryCreation(CreateCategoryFeature)
@@ -36,24 +38,39 @@ public struct HomeFeature: Sendable {
         public init() {}
         var didLoad: Bool = false
         var categories: [TaskCategory] = []
-        var tasks: [Task] = []
+        var tasks: [Task] = [] {
+            didSet {
+                $allTasks.withLock { allTasks in
+                    allTasks = tasks
+                }
+            }
+        }
+        @Shared(.inMemory("all_tasks")) var allTasks: [Task] = []
+        @Shared(.inMemory("unlocked_tasks")) var unlockedTasks: Set<UUID> = []
+        @Shared(.inMemory("unlocked_categories")) var unlockedCategories: Set<UUID> = []
         var loadingState = LoadingState()
-        var error: HomeError? = nil
         var path = StackState<Path.State>()
         @Presents var destination: Destination.State?
+        var alert: AlertState<Action.Alert>?
     }
     
-    public enum Action {
+    public enum Action: Equatable {
         case onAppear
         
         case loadTasks
         case loadCategories
         
-        case tasksResponse(Result<([Task]), Error>)
-        case categoriesResponse(Result<([TaskCategory]), Error>)
+        case tasksResponse(Result<([Task]), HomeError>)
+        case categoriesResponse(Result<([TaskCategory]), HomeError>)
         
         case showTaskDialog(_ task: Task?)
         case showCategoryDialog(_ category: TaskCategory?)
+        
+        case unlockTask(_ task: Task)
+        case taskUnlocked(_ task: Task)
+        case unlockCategory(_ category: TaskCategory)
+        case categoryUnlocked(_ category: TaskCategory)
+        case authenticationFailed(_ error: HomeError)
         
         case deleteTask(_ task: Task)
         case deleteCategory(_ category: TaskCategory)
@@ -62,12 +79,18 @@ public struct HomeFeature: Sendable {
         case showCategoryDetails(_ category: TaskCategory)
 
         case taskSaved
-        case saveTaskFailed(Error)
+        case saveTaskFailed(HomeError)
         case categorySaved
-        case saveCategoryFailed(Error)
+        case saveCategoryFailed(HomeError)
         
         case path(StackAction<Path.State, Path.Action>)
         case destination(PresentationAction<Destination.Action>)
+        case alert(PresentationAction<Alert>)
+        
+        public enum Alert: Equatable {
+            case confirmDeleteTask(_ task: Task)
+            case confirmDeleteCategory(_ category: TaskCategory)
+        }
     }
     
     @Reducer
@@ -78,7 +101,7 @@ public struct HomeFeature: Sendable {
             case categoryDetail(CategoryDetailFeature.State)
         }
         
-        public enum Action {
+        public enum Action: Equatable {
             case taskDetail(TaskDetailFeature.Action)
             case categoryDetail(CategoryDetailFeature.Action)
         }
@@ -113,7 +136,7 @@ public struct HomeFeature: Sendable {
                         let tasks = try await taskClient.fetchTasks()
                         await send(.tasksResponse(.success(tasks)))
                     } catch {
-                        await send(.tasksResponse(.failure(error)))
+                        await send(.tasksResponse(.failure(HomeError(title: error.localizedDescription))))
                     }
                 }
             case .loadCategories:
@@ -123,32 +146,24 @@ public struct HomeFeature: Sendable {
                         let categories = try await taskClient.fetchCategories()
                         await send(.categoriesResponse(.success(categories)))
                     } catch {
-                        await send(.categoriesResponse(.failure(error)))
+                        await send(.categoriesResponse(.failure(HomeError(title: error.localizedDescription))))
                     }
                 }
                 
             case .tasksResponse(let result):
                 switch result {
                 case .failure(let error):
-                    print("Error")
-                    state.error = HomeError.unknown(error.localizedDescription)
+                    print(error.title)
                 case .success(let tasks):
                     state.tasks = tasks
                     print("Fetched tasks")
-                    for id in state.path.ids {
-                        if case var .categoryDetail(child) = state.path[id: id] {
-                            child.allTasks = tasks
-                            state.path[id: id] = .categoryDetail(child)
-                        }
-                    }
                 }
                 state.loadingState.tasks = false
                 return .none
             case .categoriesResponse(let result):
                 switch result {
                 case .failure(let error):
-                    print("Error")
-                    state.error = HomeError.unknown(error.localizedDescription)
+                    print(error.title)
                 case .success(let categories):
                     state.categories = categories
                     print("Fetched categories")
@@ -165,29 +180,60 @@ public struct HomeFeature: Sendable {
                 return .none
                 
             case .deleteTask(let task):
+                state.alert = AlertState {
+                    TextState("Delete Task")
+                } actions: {
+                    ButtonState(role: .destructive, action: .confirmDeleteTask(task)) {
+                        TextState("Delete")
+                    }
+                    ButtonState(role: .cancel) {
+                        TextState("Cancel")
+                    }
+                } message: {
+                    TextState("Are you sure you want to delete this task?")
+                }
+                return .none
+            case .deleteCategory(let category):
+                state.alert = AlertState {
+                    TextState("Delete Category")
+                } actions: {
+                    ButtonState(role: .destructive, action: .confirmDeleteCategory(category)) {
+                        TextState("Delete")
+                    }
+                    ButtonState(role: .cancel) {
+                        TextState("Cancel")
+                    }
+                } message: {
+                    TextState("Are you sure you want to delete this category?")
+                }
+                return .none
+                
+            case let .alert(.presented(.confirmDeleteTask(task))):
                 return .run { send in
                     do {
                         try await taskClient.deleteTask(task.id)
                         await send(.loadTasks)
                     } catch {
-                        await send(.saveTaskFailed(error))
+                        await send(.saveTaskFailed(HomeError(title: error.localizedDescription)))
                     }
                 }
-            case .deleteCategory(let category):
+            case let .alert(.presented(.confirmDeleteCategory(category))):
                 return .run { send in
                     do {
                         try await taskClient.deleteCategory(category.id)
                         await send(.categorySaved)
                     } catch {
-                        await send(.saveCategoryFailed(error))
+                        await send(.saveCategoryFailed(HomeError(title: error.localizedDescription)))
                     }
                 }
-                
+            case .alert:
+                return .none
+            
             case .showTaskDetails(let task):
                 state.path.append(.taskDetail(TaskDetailFeature.State(task: task)))
                 return .none
             case .showCategoryDetails(let category):
-                state.path.append(.categoryDetail(CategoryDetailFeature.State(category: category, allTasks: state.tasks)))
+                state.path.append(.categoryDetail(CategoryDetailFeature.State(category: category)))
                 return .none
                 
             case .path(.element(id: _, action: .taskDetail(.delegate(.deleteTask(let task))))):
@@ -202,6 +248,10 @@ public struct HomeFeature: Sendable {
                 return .run { send in
                     await send(.showTaskDialog(task))
                 }
+            case .path(.element(id: _, action: .categoryDetail(.categoryDelegate(.unlockTask(let task))))):
+                return .run { send in
+                    await send(.unlockTask(task))
+                }
             case .path(.element(id: _, action: .categoryDetail(.categoryDelegate(.showTaskDetails(let task))))):
                 return .run { send in
                     await send(.showTaskDetails(task))
@@ -214,9 +264,13 @@ public struct HomeFeature: Sendable {
             case .destination(.presented(.taskCreation(.delegate(.onCancelled)))):
                 state.destination = nil
                 return .none
-            case .destination(.presented(.taskCreation(.delegate(.onSaved(let newTask, let shouldUpdate))))):
+            case .destination(.presented(.taskCreation(.delegate(.onSaved(var newTask, let shouldUpdate))))):
                 state.destination = nil
-                return .run { send in
+                newTask.prepareForSubmission()
+                state.$unlockedTasks.withLock { tasks in
+                    tasks.remove(newTask.id)
+                }
+                return .run { [newTask] send in
                     do {
                         if shouldUpdate {
                             try await taskClient.updateTask(newTask)
@@ -225,7 +279,7 @@ public struct HomeFeature: Sendable {
                         }
                         await send(.taskSaved)
                     } catch {
-                        await send(.saveTaskFailed(error))
+                        await send(.saveTaskFailed(HomeError(title: error.localizedDescription)))
                     }
                 }
                 
@@ -235,7 +289,15 @@ public struct HomeFeature: Sendable {
                     await send(.loadTasks)
                 }
             case .saveTaskFailed(let error):
-                state.error = HomeError.unknown(error.localizedDescription)
+                state.alert = AlertState {
+                    TextState("Save task failed")
+                } actions: {
+                    ButtonState(role: .cancel) {
+                        TextState("Ok")
+                    }
+                } message: {
+                    TextState(error.title)
+                }
                 return .none
             case .categorySaved:
                 print("Success")
@@ -244,7 +306,62 @@ public struct HomeFeature: Sendable {
                     .send(.loadTasks)
                 )
             case .saveCategoryFailed(let error):
-                state.error = HomeError.unknown(error.localizedDescription)
+                state.alert = AlertState {
+                    TextState("Save category failed")
+                } actions: {
+                    ButtonState(role: .cancel) {
+                        TextState("Ok")
+                    }
+                } message: {
+                    TextState(error.title)
+                }
+                return .none
+                
+            case .unlockTask(let task):
+                return .run { send in
+                    do {
+                        let decryptedTask = try await taskClient.decryptTask(task)
+                        await send(.taskUnlocked(decryptedTask))
+                    } catch {
+                        await send(.authenticationFailed(HomeError(title: error.localizedDescription)))
+                    }
+                }
+            case .unlockCategory(let category):
+                return .run { send in
+                    do {
+                        await send(.categoryUnlocked(category))
+                    } catch {
+                        await send(.authenticationFailed(HomeError(title: error.localizedDescription)))
+                    }
+                }
+                
+            case .taskUnlocked(let task):
+                if let index = state.tasks.firstIndex(where: { $0.id == task.id }) {
+                    state.tasks[index] = task
+                }
+                state.$unlockedTasks.withLock { tasks in
+                    tasks.insert(task.id)
+                }
+                return .none
+            case .categoryUnlocked(let category):
+                let taskIdsToUnlock = state.tasks.filter({$0.category?.id == category.id}).map({$0.id})
+                
+                state.$unlockedCategories.withLock { $0.insert(category.id) }
+                state.$unlockedTasks.withLock { tasks in
+                    tasks.formUnion(taskIdsToUnlock)
+                }
+                return .none
+                
+            case .authenticationFailed(let error):
+                state.alert = AlertState {
+                    TextState("Authentication failed")
+                } actions: {
+                    ButtonState(role: .cancel) {
+                        TextState("Ok")
+                    }
+                } message: {
+                    TextState(error.title)
+                }
                 return .none
                 
             case .destination(.presented(.taskCreation(.delegate(.createCategory)))):
@@ -253,9 +370,13 @@ public struct HomeFeature: Sendable {
             case .destination(.presented(.categoryCreation(.delegate(.onCancelled)))):
                 state.destination = nil
                 return .none
-            case .destination(.presented(.categoryCreation(.delegate(.onSaved(let newCategory, let shouldUpdate))))):
+            case .destination(.presented(.categoryCreation(.delegate(.onSaved(var newCategory, let shouldUpdate))))):
                 state.destination = nil
-                return .run { send in
+                newCategory.updateTimeStamp()
+                state.$unlockedCategories.withLock { categories in
+                    categories.remove(newCategory.id)
+                }
+                return .run { [newCategory] send in
                     do {
                         if shouldUpdate {
                             try await taskClient.updateCategory(newCategory)
@@ -264,7 +385,7 @@ public struct HomeFeature: Sendable {
                         }
                         await send(.categorySaved)
                     } catch {
-                        await send(.saveCategoryFailed(error))
+                        await send(.saveCategoryFailed(HomeError(title: error.localizedDescription)))
                     }
                 }
             default: return .none
@@ -274,5 +395,6 @@ public struct HomeFeature: Sendable {
             Path()
         }
         .ifLet(\.$destination, action: \.destination)
+        .ifLet(\.alert, action: \.alert)
     }
 }

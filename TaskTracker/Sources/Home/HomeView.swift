@@ -59,6 +59,7 @@ public struct HomeView: View {
             .overlay(alignment: .bottomTrailing) {
                 FloatingActionButton(store: store, isExpanded: $isExpanded)
             }
+            .alert($store.scope(state: \.alert, action: \.alert))
         } destination: { store in
             switch store.state {
             case .taskDetail(let state):

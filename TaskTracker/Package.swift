@@ -29,6 +29,10 @@ let package = Package(
             targets: ["Storages"]
         ),
         .library(
+            name: "Encryption",
+            targets: ["Encryption"]
+        ),
+        .library(
             name: "Tabs",
             targets: ["Tabs"]
         ),
@@ -75,9 +79,16 @@ let package = Package(
             ]
         ),
         .target(
+            name: "Encryption",
+            dependencies: [
+                .product(name: "ComposableArchitecture", package: "swift-composable-architecture")
+            ]
+        ),
+        .target(
             name: "Repositories",
             dependencies: [
                 "Storages",
+                "Encryption",
                 .product(name: "ComposableArchitecture", package: "swift-composable-architecture")
             ]
         ),
@@ -101,6 +112,7 @@ let package = Package(
             name: "Home",
             dependencies: [
                 "Repositories",
+                "Encryption",
                 .product(name: "ComposableArchitecture", package: "swift-composable-architecture")
             ]
         ),

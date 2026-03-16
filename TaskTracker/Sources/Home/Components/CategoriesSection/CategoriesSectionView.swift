@@ -27,11 +27,12 @@ struct CategoriesSectionView: View {
                     CategoryListItem(
                         showDetails: { store.send(.showCategoryDetails(category)) },
                         onEdit: { store.send(.showCategoryDialog(category)) },
-                        onDelete: { store.send(.deleteCategory(category)) },
-                        category: category
+                        onDelete: { store.send(.deleteCategory(category)) }, unlock: { store.send(.unlockCategory(category)) },
+                        category: category, isUnlocked: store.unlockedCategories.contains(category.id)
                     )
                 }
                 .animation(.default, value: store.categories)
+                .listRowSeparator(.hidden)
             }
         }
     }

@@ -19,6 +19,11 @@ public final class CoreDataStorage: @unchecked Sendable {
             name: "TaskModel",
             managedObjectModel: model
         )
+        
+        if let description = container.persistentStoreDescriptions.first {
+            description.shouldMigrateStoreAutomatically = true
+            description.shouldInferMappingModelAutomatically = true
+        }
 
         container.loadPersistentStores { _, error in
             if let error {
@@ -36,9 +41,8 @@ public final class CoreDataStorage: @unchecked Sendable {
         taskEntity.properties = [
             makeAttribute(name: "id", type: .UUIDAttributeType),
             makeAttribute(name: "title", type: .stringAttributeType),
-            makeAttribute(name: "taskDescription", type: .stringAttributeType, optional: true),
-            makeAttribute(name: "deadline", type: .dateAttributeType, optional: true),
-            makeAttribute(name: "createdAt", type: .dateAttributeType),
+            makeAttribute(name: "payload", type: .binaryDataAttributeType),
+            makeAttribute(name: "isProtected", type: .booleanAttributeType),
         ]
 
         let categoryEntity = NSEntityDescription()
@@ -47,8 +51,10 @@ public final class CoreDataStorage: @unchecked Sendable {
         categoryEntity.properties = [
             makeAttribute(name: "id", type: .UUIDAttributeType),
             makeAttribute(name: "name", type: .stringAttributeType),
-            makeAttribute(name: "categoryDescription", type: .stringAttributeType),
-            makeAttribute(name: "colorHex", type: .stringAttributeType)
+            makeAttribute(name: "categoryDescription", type: .stringAttributeType, optional: true),
+            makeAttribute(name: "colorHex", type: .stringAttributeType, optional: true),
+            makeAttribute(name: "isProtected", type: .booleanAttributeType),
+            makeAttribute(name: "timeStamp", type: .doubleAttributeType)
         ]
 
         let taskToCategory = NSRelationshipDescription()
@@ -88,10 +94,10 @@ public final class CoreDataStorage: @unchecked Sendable {
     
     // MARK: - TasksPart
     
-    public func create(task: Task) async throws {
+    public func create(task: Task, encrypt: @escaping @Sendable (Data) throws -> Data) async throws {
         try await context.perform {
             let entity = TaskEntity(context: self.context)
-            task.toEntity(entity: entity, context: self.context)
+            try entity.update(from: task, context: self.context, encrypt: encrypt)
             try self.context.save()
         }
     }
@@ -100,9 +106,23 @@ public final class CoreDataStorage: @unchecked Sendable {
         let tasks = try await context.perform {
             let request: NSFetchRequest<TaskEntity> = TaskEntity.fetchRequest()
             let entities = try self.context.fetch(request)
-            return entities.map(Task.init)
+            return try entities.map { try Task(entity: $0) }
         }
         return tasks
+    }
+    
+    public func fetchTaskEntity(id: UUID) async throws -> TaskEntity {
+        try await context.perform {
+            let request: NSFetchRequest<TaskEntity> = TaskEntity.fetchRequest()
+            request.fetchLimit = 1
+            request.predicate = NSPredicate(format: "id == %@", id as CVarArg)
+            
+            guard let entity = try self.context.fetch(request).first else {
+                throw NSError(domain: "Task not found", code: 404)
+            }
+            
+            return entity
+        }
     }
     
     public func fetchTasks(for categoryID: UUID) async throws -> [Task] {
@@ -115,18 +135,18 @@ public final class CoreDataStorage: @unchecked Sendable {
             )
             
             let entities = try self.context.fetch(request)
-            return entities.map(Task.init)
+            return try entities.map { try Task(entity: $0) }
         }
     }
     
-    public func update(task: Task) async throws {
+    public func update(task: Task, encrypt: @escaping @Sendable (Data) throws -> Data) async throws {
         try await context.perform {
             let request: NSFetchRequest<TaskEntity> = TaskEntity.fetchRequest()
             request.predicate = NSPredicate(format: "id == %@", task.id as CVarArg)
             
             guard let entity = try self.context.fetch(request).first else { return }
             
-            entity.update(from: task, context: self.context)
+            try entity.update(from: task, context: self.context, encrypt: encrypt)
             try self.context.save()
         }
     }
@@ -156,11 +176,7 @@ public final class CoreDataStorage: @unchecked Sendable {
     public func create(category: TaskCategory) async throws {
         try await context.perform {
             let entity = CategoryEntity(context: self.context)
-            entity.id = category.id
-            entity.name = category.name
-            entity.categoryDescription = category.description
-            entity.colorHex = category.colorHex
-            
+            category.toEntity(entity: entity, context: self.context)
             try self.context.save()
         }
     }
@@ -171,9 +187,7 @@ public final class CoreDataStorage: @unchecked Sendable {
             request.predicate = NSPredicate(format: "id == %@", category.id as CVarArg)
             
             guard let entity = try self.context.fetch(request).first else { return }
-            
             entity.update(from: category, context: self.context)
-            
             try self.context.save()
         }
     }

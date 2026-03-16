@@ -14,13 +14,11 @@ public typealias TaskEntityCoreDataClassSet = NSSet
 
 @objc(TaskEntity)
 public class TaskEntity: NSManagedObject {
-    @NSManaged public var id: UUID?
+    @NSManaged public var id: UUID
     @NSManaged public var title: String?
-    @NSManaged public var taskDescription: String?
-    @NSManaged public var deadline: Date?
-    @NSManaged public var createdAt: Date?
-    
+    @NSManaged public var payload: Data?
     @NSManaged public var category: CategoryEntity?
+    @NSManaged public var isProtected: Bool
 }
 
 extension TaskEntity: Identifiable {

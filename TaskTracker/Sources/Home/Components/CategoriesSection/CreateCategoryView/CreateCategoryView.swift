@@ -22,13 +22,13 @@ public struct CreateCategoryFeature {
         let originalCategory: TaskCategory?
         var category: TaskCategory
     }
-    public enum Action: BindableAction {
+    public enum Action: BindableAction, Equatable {
         case submit
         case cancel
         case binding(BindingAction<State>)
         case delegate(Delegate)
         
-        public enum Delegate {
+        public enum Delegate: Equatable {
             case onSaved(category: TaskCategory, shouldUpdate: Bool)
             case onCancelled
         }
@@ -104,6 +104,12 @@ struct CreateCategoryView: View {
                         "Color",
                         selection: $store.category.color
                     )
+                }
+                
+                if store.originalCategory == nil {
+                    Section("Security") {
+                        Toggle("Protect with biometrics/passcode", isOn: $store.category.isProtected)
+                    }
                 }
             }
         }

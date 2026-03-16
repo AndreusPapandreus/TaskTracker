@@ -19,11 +19,11 @@ public struct TaskDetailFeature : Sendable{
         }
         let task: Task
     }
-    public enum Action {
+    public enum Action: Equatable {
         case deleteTask
         case delegate(Delegate)
         
-        public enum Delegate {
+        public enum Delegate: Equatable {
             case deleteTask(task: Task)
             case editTask(task: Task)
         }
@@ -87,8 +87,10 @@ struct TaskDetailView: View {
                 }
                 
                 LabeledContent("Created") {
-                    Text(store.task.createdAt, style: .date)
-                        .foregroundStyle(.secondary)
+                    if let createdAt = store.task.createdAt {
+                        Text(createdAt, style: .date)
+                            .foregroundStyle(.secondary)
+                    }
                 }
             } header: {
                 Text("Dates")

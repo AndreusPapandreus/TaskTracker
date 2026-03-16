@@ -27,12 +27,12 @@ struct TasksSectionView: View {
                     TaskListItem(
                         showDetails: { store.send(.showTaskDetails(task)) },
                         onEdit: { store.send(.showTaskDialog(task)) },
-                        onDelete: { store.send(.deleteTask(task)) },
-                        task: task
+                        onDelete: { store.send(.deleteTask(task)) }, unlock: { store.send(.unlockTask(task)) },
+                        task: task, isUnlocked: store.unlockedTasks.contains(task.id)
                     )
-                    .listRowSeparator(.hidden)
                 }
                 .animation(.default, value: store.tasks)
+                .listRowSeparator(.hidden)
             }
         }
     }
