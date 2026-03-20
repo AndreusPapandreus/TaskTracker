@@ -31,7 +31,6 @@ struct CategoriesSectionView: View {
                         category: category, isUnlocked: store.unlockedCategories.contains(category.id)
                     )
                 }
-                .animation(.default, value: store.categories)
                 .listRowSeparator(.hidden)
             }
         }

@@ -13,6 +13,14 @@ let package = Package(
             targets: ["Root"]
         ),
         .library(
+            name: "Common",
+            targets: ["Common"]
+        ),
+        .library(
+            name: "Authentication",
+            targets: ["Authentication"]
+        ),
+        .library(
             name: "Domain",
             targets: ["Domain"]
         ),
@@ -45,7 +53,10 @@ let package = Package(
             targets: ["Settings"]
         ),
     ],
-    dependencies: [.package(url: "https://github.com/pointfreeco/swift-composable-architecture.git", from: "1.24.1")],
+    dependencies: [
+        .package(url: "https://github.com/pointfreeco/swift-composable-architecture.git", from: "1.24.1"),
+        .package(url: "https://github.com/firebase/firebase-ios-sdk.git", from: "12.11.0")
+    ],
     targets: [
         // Targets are the basic building blocks of a package, defining a module or a test suite.
         // Targets can depend on other targets in this package and products from dependencies.
@@ -53,12 +64,32 @@ let package = Package(
             name: "Root",
             dependencies: [
                 "Tabs",
-                .product(name: "ComposableArchitecture", package: "swift-composable-architecture")
+                "Authentication",
+                .product(name: "ComposableArchitecture", package: "swift-composable-architecture"),
+                .product(name: "FirebaseCore", package: "firebase-ios-sdk")
             ]
         ),
         .testTarget(
             name: "RootTests",
             dependencies: ["Root"]
+        ),
+        .target(
+            name: "Common",
+            dependencies: [
+                "Extensions"
+            ]
+        ),
+        .target(
+            name: "Authentication",
+            dependencies: [
+                "Common",
+                "Repositories",
+                .product(name: "ComposableArchitecture", package: "swift-composable-architecture")
+            ]
+        ),
+        .testTarget(
+            name: "AuthenticationTests",
+            dependencies: ["Authentication"]
         ),
         .target(
             name: "Extensions",
@@ -69,7 +100,8 @@ let package = Package(
             name: "Domain",
             dependencies: [
                 "Extensions",
-                .product(name: "ComposableArchitecture", package: "swift-composable-architecture")
+                .product(name: "ComposableArchitecture", package: "swift-composable-architecture"),
+                .product(name: "FirebaseAuth", package: "firebase-ios-sdk")
             ]
         ),
         .target(
@@ -89,7 +121,8 @@ let package = Package(
             dependencies: [
                 "Storages",
                 "Encryption",
-                .product(name: "ComposableArchitecture", package: "swift-composable-architecture")
+                .product(name: "ComposableArchitecture", package: "swift-composable-architecture"),
+                .product(name: "FirebaseFirestore", package: "firebase-ios-sdk")
             ]
         ),
         .testTarget(
@@ -123,6 +156,7 @@ let package = Package(
         .target(
             name: "Settings",
             dependencies: [
+                "Authentication",
                 .product(name: "ComposableArchitecture", package: "swift-composable-architecture")
             ]
         ),

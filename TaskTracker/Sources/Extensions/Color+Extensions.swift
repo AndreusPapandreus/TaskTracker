@@ -49,7 +49,7 @@ public extension Color {
         self.init(.sRGB, red: r, green: g, blue: b, opacity: a)
     }
     
-    func toHex() -> String? {
+    func toHex() -> String {
         let resolved = self.resolve(in: .init())
         
         let r = resolved.red

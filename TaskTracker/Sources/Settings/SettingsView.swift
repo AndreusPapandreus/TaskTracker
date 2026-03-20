@@ -7,18 +7,32 @@
 
 import SwiftUI
 import ComposableArchitecture
+import Authentication
 
 @Reducer
-public struct SettingsFeature {
+public struct SettingsFeature: Sendable {
     public init() {}
     @ObservableState
     public struct State: Equatable {
         public init() {}
     }
-    public enum Action {
+    public enum Action: Equatable {
+        case logout
     }
+    
+    @Dependency(\.authClient) var authClient
+    
     public var body: some ReducerOf<Self> {
-        EmptyReducer()
+        Reduce { state, action in
+            switch action {
+            case .logout:
+                return .run { send in
+                    try await authClient.logout()
+                    await AppStateManager.shared.logout()
+                }
+            default: return .none
+            }
+        }
     }
 }
 
@@ -29,7 +43,16 @@ public struct SettingsView: View {
     }
     
     public var body: some View {
-        Text("Settings")
+        VStack {
+            Button(action: {
+                store.send(.logout)
+            }) {
+                Text("Logout")
+            }
+            .buttonStyle(.borderedProminent)
+        }
+        .navigationTitle("Settings")
+        .navigationBarTitleDisplayMode(.large)
     }
 }
 

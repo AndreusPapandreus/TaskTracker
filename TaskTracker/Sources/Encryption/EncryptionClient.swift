@@ -18,9 +18,7 @@ public struct EncryptionClient: Sendable {
 extension EncryptionClient: DependencyKey {
     public static let liveValue: EncryptionClient = Self(
         encrypt: { data in
-            
             let key = try EncryptionKeyStore.loadKey()
-            
             let sealed = try AES.GCM.seal(data, using: key)
             
             guard let combined = sealed.combined else {
@@ -31,11 +29,8 @@ extension EncryptionClient: DependencyKey {
         },
         
         decrypt: { data in
-            
             let key = try EncryptionKeyStore.loadKey()
-            
             let box = try AES.GCM.SealedBox(combined: data)
-            
             return try AES.GCM.open(box, using: key)
         }
     )

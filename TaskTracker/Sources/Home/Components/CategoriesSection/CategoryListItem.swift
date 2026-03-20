@@ -20,31 +20,7 @@ struct CategoryListItem: View {
     
     var body: some View {
         if category.isProtected && !isUnlocked {
-            HStack(spacing: 12) {
-                Image(systemName: "lock.fill")
-                    .font(.system(size: 32))
-                    .foregroundStyle(.secondary)
-                
-                VStack(spacing: 4) {
-                    Text(category.name)
-                        .font(.headline)
-                    
-                    Text("Use FaceID to view")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                
-                Spacer()
-                
-                Button("Unlock") {
-                    unlock()
-                }
-                .buttonStyle(.bordered)
-            }
-            .padding()
-            .frame(maxWidth: .infinity)
-            .background(.ultraThinMaterial)
-            .clipShape(RoundedRectangle(cornerRadius: 16))
+            lockedCategoryView
         } else {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(alignment: .top) {
@@ -105,6 +81,34 @@ struct CategoryListItem: View {
                 showDetails()
             }
         }
+    }
+    
+    private var lockedCategoryView: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "lock.fill")
+                .font(.system(size: 32))
+                .foregroundStyle(.secondary)
+            
+            VStack(spacing: 4) {
+                Text(category.name)
+                    .font(.headline)
+                
+                Text("Use FaceID to view")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            
+            Spacer()
+            
+            Button("Unlock") {
+                unlock()
+            }
+            .buttonStyle(.bordered)
+        }
+        .padding()
+        .frame(maxWidth: .infinity)
+        .background(.ultraThinMaterial)
+        .clipShape(RoundedRectangle(cornerRadius: 16))
     }
 }
 

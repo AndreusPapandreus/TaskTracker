@@ -9,17 +9,18 @@ import Security
 import Foundation
 import LocalAuthentication
 
-enum Keychain {
-    
-    static func save(key: Data, account: String) throws {
+public enum Keychain {
+    public static func save(key: Data, account: String) throws {
         guard let access = SecAccessControlCreateWithFlags(
             nil,
-            kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
+            kSecAttrAccessibleWhenUnlocked,
             .userPresence,
             nil
         ) else {
             throw KeychainError.accessControlCreationFailed
         }
+        
+        Self.removeKeychainKey(account: account)
         
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
@@ -28,12 +29,18 @@ enum Keychain {
             kSecAttrAccessControl as String: access
         ]
         
-        SecItemDelete(query as CFDictionary)
-        
         let status = SecItemAdd(query as CFDictionary, nil)
         guard status == errSecSuccess else {
             throw KeychainError.unhandled(status)
         }
+    }
+    
+    public static func removeKeychainKey(account: String) {
+        let deleteQuery: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrAccount as String: account
+        ]
+        SecItemDelete(deleteQuery as CFDictionary)
     }
     
     static func load(account: String) throws -> Data? {
@@ -49,7 +56,6 @@ enum Keychain {
         ]
         
         var result: AnyObject?
-        
         let status = SecItemCopyMatching(query as CFDictionary, &result)
         
         if status == errSecItemNotFound {

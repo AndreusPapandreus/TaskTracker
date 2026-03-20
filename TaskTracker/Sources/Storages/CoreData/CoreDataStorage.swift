@@ -9,7 +9,6 @@ import CoreData
 import Domain
 
 public final class CoreDataStorage: @unchecked Sendable {
-    
     private let context: NSManagedObjectContext
     
     public init() {
@@ -54,7 +53,7 @@ public final class CoreDataStorage: @unchecked Sendable {
             makeAttribute(name: "categoryDescription", type: .stringAttributeType, optional: true),
             makeAttribute(name: "colorHex", type: .stringAttributeType, optional: true),
             makeAttribute(name: "isProtected", type: .booleanAttributeType),
-            makeAttribute(name: "timeStamp", type: .doubleAttributeType)
+            makeAttribute(name: "timestamp", type: .doubleAttributeType)
         ]
 
         let taskToCategory = NSRelationshipDescription()

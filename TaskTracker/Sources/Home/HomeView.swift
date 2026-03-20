@@ -19,59 +19,56 @@ public struct HomeView: View {
         NavigationStack(
             path: $store.scope(state: \.path, action: \.path)
         ) {
-            ZStack {
-                List {
-                    CategoriesSectionView(store: store)
-                    TasksSectionView(store: store)
-                }
-                .navigationTitle("Tasks Tracker")
-                .navigationBarTitleDisplayMode(.large)
-                .onAppear {
-                    store.send(.onAppear)
-                }
-                .sheet(
-                    item: $store.scope(
-                        state: \.destination,
-                        action: \.destination
-                    )
-                ) { destinationStore in
-                    switch destinationStore.case {
-                    case let .taskCreation(taskStore):
-                        CreateTaskView(store: taskStore)
-                            .presentationDetents([.medium, .large])
-                            .interactiveDismissDisabled(true)
-                    case let .categoryCreation(categoryStore):
-                        CreateCategoryView(store: categoryStore)
-                            .presentationDetents([.medium, .large])
-                            .interactiveDismissDisabled(true)
-                    }
-                }
-                
-                if isExpanded {
-                    Color.black.opacity(0.4)
-                        .ignoresSafeArea()
-                        .onTapGesture {
-                            withAnimation { isExpanded = false }
-                        }
-                        .transition(.opacity)
-                }
-            }
-            .overlay(alignment: .bottomTrailing) {
-                FloatingActionButton(store: store, isExpanded: $isExpanded)
-            }
-            .alert($store.scope(state: \.alert, action: \.alert))
+            homeView
         } destination: { store in
-            switch store.state {
-            case .taskDetail(let state):
-                if let store = store.scope(state: \.taskDetail, action: \.taskDetail) {
-                    TaskDetailView(store: store)
+            HomeDestinationView(store: store)
+        }
+    }
+    
+    private var homeView: some View {
+        ZStack {
+            List {
+                CategoriesSectionView(store: store)
+                TasksSectionView(store: store)
+            }
+            .animation(.default, value: store.categories)
+            .animation(.default, value: store.tasks)
+            .navigationTitle("Tasks Tracker")
+            .navigationBarTitleDisplayMode(.large)
+            .onAppear {
+                store.send(.onAppear)
+            }
+            .sheet(
+                item: $store.scope(
+                    state: \.destination,
+                    action: \.destination
+                )
+            ) { destinationStore in
+                switch destinationStore.case {
+                case let .taskCreation(taskStore):
+                    CreateTaskView(store: taskStore)
+                        .presentationDetents([.medium, .large])
+                        .interactiveDismissDisabled(true)
+                case let .categoryCreation(categoryStore):
+                    CreateCategoryView(store: categoryStore)
+                        .presentationDetents([.medium, .large])
+                        .interactiveDismissDisabled(true)
                 }
-            case .categoryDetail(let state):
-                if let store = store.scope(state: \.categoryDetail, action: \.categoryDetail) {
-                    CategoryDetailView(store: store)
-                }
+            }
+            
+            if isExpanded {
+                Color.black.opacity(0.4)
+                    .ignoresSafeArea()
+                    .onTapGesture {
+                        withAnimation { isExpanded = false }
+                    }
+                    .transition(.opacity)
             }
         }
+        .overlay(alignment: .bottomTrailing) {
+            FloatingActionButton(store: store, isExpanded: $isExpanded)
+        }
+        .alert($store.scope(state: \.alert, action: \.alert))
     }
 }
 

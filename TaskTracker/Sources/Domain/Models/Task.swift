@@ -10,15 +10,14 @@ import SwiftUI
 import Extensions
 
 public struct Task: Identifiable, Hashable, Sendable, Codable {
-    public var id: UUID
+    public let id: UUID
     public var title: String
     public var description: String?
     public var category: TaskCategory?
     public var deadline: Date?
-    public var hasDueDate: Bool = false
-    public var createdAt: Date?
+    public let createdAt: Date?
     public var isProtected: Bool
-    public var timeStamp: Double?
+    public var timestamp: Double?
 
     public init(
         id: UUID = UUID(),
@@ -28,7 +27,7 @@ public struct Task: Identifiable, Hashable, Sendable, Codable {
         deadline: Date?,
         createdAt: Date?,
         isProtected: Bool = false,
-        timeStamp: Double? = Date().timeIntervalSince1970
+        timestamp: Double? = Date().timeIntervalSince1970
     ) {
         self.id = id
         self.title = title
@@ -36,13 +35,8 @@ public struct Task: Identifiable, Hashable, Sendable, Codable {
         self.category = category
         self.deadline = deadline
         self.createdAt = createdAt
-        self.hasDueDate = deadline != nil
-        if let protected = category?.isProtected, protected {
-            self.isProtected = protected
-        } else {
-            self.isProtected = isProtected
-        }
-        self.timeStamp = timeStamp
+        self.isProtected = (category?.isProtected == true) || isProtected
+        self.timestamp = timestamp
     }
 }
 
@@ -54,11 +48,17 @@ public extension Task {
         deadline == nil
     }
     
-    mutating func prepareForSubmission() {
-        self.timeStamp = Date().timeIntervalSince1970
-        if self.category?.isProtected ?? false {
-            self.isProtected = true
-        }
+    func preparedForSubmission() -> Self {
+        return Task(
+            id: self.id,
+            title: self.title,
+            description: self.description,
+            category: self.category,
+            deadline: self.deadline,
+            createdAt: self.createdAt,
+            isProtected: self.isProtected,
+            timestamp: Date().timeIntervalSince1970
+        )
     }
     
     static func mock() -> Self {

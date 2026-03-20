@@ -7,6 +7,7 @@
 
 import SwiftUI
 import ComposableArchitecture
+import Domain
 
 struct TasksSectionView: View {
     @Bindable var store: StoreOf<HomeFeature>
@@ -31,7 +32,6 @@ struct TasksSectionView: View {
                         task: task, isUnlocked: store.unlockedTasks.contains(task.id)
                     )
                 }
-                .animation(.default, value: store.tasks)
                 .listRowSeparator(.hidden)
             }
         }

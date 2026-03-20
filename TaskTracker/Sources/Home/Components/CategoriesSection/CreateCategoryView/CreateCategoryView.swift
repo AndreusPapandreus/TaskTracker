@@ -38,11 +38,8 @@ public struct CreateCategoryFeature {
         Reduce { state, action in
             switch action {
             case .submit:
-                print("Submit")
-                state.category.setColorHex()
                 return .send(.delegate(.onSaved(category: state.category, shouldUpdate: state.originalCategory != nil)))
             case .cancel:
-                print("Cancel")
                 return .send(.delegate(.onCancelled))
             default: return .none
             }
@@ -52,35 +49,16 @@ public struct CreateCategoryFeature {
 
 struct CreateCategoryView: View {
     @Bindable var store: StoreOf<CreateCategoryFeature>
+    @State private var color: Color
+    
     public init(store: StoreOf<CreateCategoryFeature>) {
         self.store = store
+        _color = State(initialValue: Color(hex: store.category.colorHex))
     }
     
     var body: some View {
         VStack {
-            HStack {
-                Button(action: {
-                    store.send(.cancel)
-                }) {
-                    Label("Cancel", systemImage: "xmark")
-                        .font(.headline)
-                }.buttonStyle(.bordered)
-                
-                Spacer()
-                
-                Text(store.originalCategory?.isEmpty ?? true ? "Create category" : "Update category")
-                    .font(.headline)
-                
-                Spacer()
-                
-                Button(action: {
-                    store.send(.submit)
-                }) {
-                    Label("Save", systemImage: "checkmark")
-                        .font(.headline)
-                }.buttonStyle(.borderedProminent)
-            }
-            .padding()
+            actionBlock
             
             Form {
                 Section("Category") {
@@ -102,7 +80,7 @@ struct CreateCategoryView: View {
                 Section("Color") {
                     ColorPicker(
                         "Color",
-                        selection: $store.category.color
+                        selection: $color
                     )
                 }
                 
@@ -114,6 +92,33 @@ struct CreateCategoryView: View {
             }
         }
         .hideKeyboardOnTap()
+    }
+    
+    private var actionBlock: some View {
+        HStack {
+            Button(action: {
+                store.send(.cancel)
+            }) {
+                Label("Cancel", systemImage: "xmark")
+                    .font(.headline)
+            }.buttonStyle(.bordered)
+            
+            Spacer()
+            
+            Text(store.originalCategory?.isEmpty ?? true ? "Create category" : "Update category")
+                .font(.headline)
+            
+            Spacer()
+            
+            Button(action: {
+                store.category.colorHex = color.toHex()
+                store.send(.submit)
+            }) {
+                Label("Save", systemImage: "checkmark")
+                    .font(.headline)
+            }.buttonStyle(.borderedProminent)
+        }
+        .padding()
     }
 }
 

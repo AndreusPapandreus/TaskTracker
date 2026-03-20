@@ -103,6 +103,7 @@ struct TaskDetailView: View {
                     Label("Delete Task", systemImage: "trash")
                 }
             }
+            .disabled(store.task.createdAt == nil)
         }
         .navigationTitle(store.task.title)
         .navigationBarTitleDisplayMode(.large)

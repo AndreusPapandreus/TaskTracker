@@ -21,53 +21,66 @@ public struct TaskRepositoryClient: Sendable {
     public var updateTask: @Sendable (Task) async throws -> Void
     public var updateCategory: @Sendable (TaskCategory) async throws -> Void
     public var deleteTask: @Sendable (UUID) async throws -> Void
+    public var deleteCategoryTasks: @Sendable (UUID) async throws -> Void
     public var deleteCategory: @Sendable (UUID) async throws -> Void
     public var decryptTask: @Sendable (Task) async throws -> Task
 }
 
 extension TaskRepositoryClient: DependencyKey {
+    static let localStorage = CoreDataStorage()
+    static let firestore = FirestoreRepository(userId: { UserDefaultsManager.shared.user?.id })
 
     public static var liveValue: TaskRepositoryClient {
-        let storage = CoreDataStorage()
-        let encryption = DependencyValues._current.encryptionClient
-        
         return TaskRepositoryClient(
             fetchTasks: {
-                try await storage.fetchTasks()
+//                try await localStorage.fetchTasks()
+                try await firestore.fetchTasks()
             },
             fetchTasksForCategory: { uuid in
-                try await storage.fetchTasks(for: uuid)
+//                try await localStorage.fetchTasks(for: uuid)
+                try await firestore.fetchTasks(categoryId: uuid.uuidString)
             },
             fetchCategories: {
-                try await storage.fetchCategories()
+//                try await localStorage.fetchCategories()
+                try await firestore.fetchCategories()
             },
             saveTask: { task in
-                try await storage.create(task: task, encrypt: encryption.encrypt)
+//                try await localStorage.create(task: task, encrypt: encryption.encrypt)
+                try await firestore.createTask(task)
             },
             saveCategory: { category in
-                try await storage.create(category: category)
+//                try await localStorage.create(category: category)
+                try await firestore.createCategory(category)
             },
             updateTask: { task in
-                try await storage.update(task: task, encrypt: encryption.encrypt)
+//                try await localStorage.update(task: task, encrypt: encryption.encrypt)
+                try await firestore.updateTask(task: task)
             },
             updateCategory: { category in
-                try await storage.updateCategory(category)
+//                try await localStorage.updateCategory(category)
+                try await firestore.updateCategory(category: category)
             },
             deleteTask: { id in
-                try await storage.delete(taskID: id)
+//                try await localStorage.delete(taskID: id)
+                try await firestore.deleteTask(id: id.uuidString)
+            },
+            deleteCategoryTasks: { id in
+                try await firestore.deleteCategoryTasks(id: id.uuidString)
             },
             deleteCategory: { id in
-                try await storage.deleteCategory(id: id)
+//                try await localStorage.deleteCategory(id: id)
+                try await firestore.deleteCategory(id: id.uuidString)
             },
             decryptTask: { task in
-                let entity = try await storage.fetchTaskEntity(id: task.id)
-                
-                guard let payload = entity.payload else {
-                    throw NSError(domain: "Missing payload", code: 404)
-                }
-                let decrypted = try encryption.decrypt(payload)
-                
-                return try JSONDecoder().decode(Task.self, from: decrypted)
+//                let entity = try await localStorage.fetchTaskEntity(id: task.id)
+//                
+//                guard let payload = entity.payload else {
+//                    throw NSError(domain: "Missing payload", code: 404)
+//                }
+//                let decrypted = try encryption.decrypt(payload)
+//                
+//                return try JSONDecoder().decode(Task.self, from: decrypted)
+                try await firestore.fetchDecryptedTask(id: task.id.uuidString)
             }
         )
     }
@@ -99,6 +112,9 @@ extension TaskRepositoryClient: DependencyKey {
             },
             deleteTask: { id in
                 await actorTasks.deleteTask(id: id)
+            },
+            deleteCategoryTasks: { id in
+                await actorTasks.deleteCategoryTasks(id: id)
             },
             deleteCategory: { id in
                 await actorTasks.deleteCategory(id: id)
@@ -139,6 +155,7 @@ actor PreviewTasksActor {
         }
     }
     func deleteTask(id: UUID) { tasks.removeAll { $0.id == id } }
+    func deleteCategoryTasks(id: UUID) { tasks.removeAll { $0.category?.id == id } }
     func deleteCategory(id: UUID) { categories.removeAll { $0.id == id } }
     func decryptTask(task: Task) -> Task { return task }
 }

@@ -24,7 +24,7 @@ extension CategoryEntity {
         entity.categoryDescription = category.description
         entity.colorHex = category.colorHex
         entity.isProtected = category.isProtected
-        entity.timeStamp = category.timeStamp
+        entity.timestamp = category.timestamp
 
         return entity
     }
@@ -35,13 +35,13 @@ extension CategoryEntity {
         self.categoryDescription = category.description
         self.colorHex = category.colorHex
         self.isProtected = category.isProtected
-        self.timeStamp = category.timeStamp
+        self.timestamp = category.timestamp
     }
 }
 
 extension TaskCategory {
     init(entity: CategoryEntity) {
-        self.init(id: entity.id, name: entity.name ?? "Unknown", description: entity.categoryDescription, colorHex: entity.colorHex, isProtected: entity.isProtected, timeStamp: entity.timeStamp)
+        self.init(id: entity.id, name: entity.name ?? "Unknown", description: entity.categoryDescription, colorHex: entity.colorHex, isProtected: entity.isProtected, timestamp: entity.timestamp)
     }
     
     func toEntity(entity: CategoryEntity, context: NSManagedObjectContext) {
@@ -50,6 +50,6 @@ extension TaskCategory {
         entity.categoryDescription = description
         entity.colorHex = colorHex
         entity.isProtected = isProtected
-        entity.timeStamp = timeStamp
+        entity.timestamp = timestamp
     }
 }

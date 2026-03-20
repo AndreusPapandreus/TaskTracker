@@ -29,7 +29,7 @@ public struct TabsFeature {
         var homeTab: HomeFeature.State
         var settingsTab: SettingsFeature.State
     }
-    public enum Action {
+    public enum Action: Equatable {
         case tabSelected(Tab)
         case homeTab(HomeFeature.Action)
         case settingsTab(SettingsFeature.Action)

@@ -58,7 +58,7 @@ extension Task {
                 deadline: nil,
                 createdAt: nil,
                 isProtected: entity.isProtected,
-                timeStamp: nil
+                timestamp: nil
             )
         } else {
             let task = try JSONDecoder().decode(Task.self, from: payload)
@@ -71,7 +71,7 @@ extension Task {
                 deadline: task.deadline,
                 createdAt: task.createdAt,
                 isProtected: entity.isProtected,
-                timeStamp: task.timeStamp
+                timestamp: task.timestamp
             )
         }
     }

@@ -20,31 +20,7 @@ struct TaskListItem: View {
     
     var body: some View {
         if task.isProtected && !isUnlocked {
-            HStack(spacing: 12) {
-                Image(systemName: "lock.fill")
-                    .font(.system(size: 32))
-                    .foregroundStyle(.secondary)
-                
-                VStack(spacing: 4) {
-                    Text(task.title)
-                        .font(.headline)
-                    
-                    Text("Use FaceID to view")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                
-                Spacer()
-                
-                Button("Unlock") {
-                    unlock()
-                }
-                .buttonStyle(.bordered)
-            }
-            .padding()
-            .frame(maxWidth: .infinity)
-            .background(.ultraThinMaterial)
-            .clipShape(RoundedRectangle(cornerRadius: 16))
+            lockedTaskView
         } else {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(alignment: .top) {
@@ -95,6 +71,7 @@ struct TaskListItem: View {
                     }
                     .buttonStyle(.plain)
                     .tint(.blue)
+                    .disabled(task.createdAt == nil)
                 }
                 
                 HStack(alignment: .bottom) {
@@ -138,8 +115,35 @@ struct TaskListItem: View {
             .onTapGesture {
                 showDetails()
             }
-            
         }
+    }
+    
+    private var lockedTaskView: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "lock.fill")
+                .font(.system(size: 32))
+                .foregroundStyle(.secondary)
+            
+            VStack(spacing: 4) {
+                Text(task.title)
+                    .font(.headline)
+                
+                Text("Use FaceID to view")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            
+            Spacer()
+            
+            Button("Unlock") {
+                unlock()
+            }
+            .buttonStyle(.bordered)
+        }
+        .padding()
+        .frame(maxWidth: .infinity)
+        .background(.ultraThinMaterial)
+        .clipShape(RoundedRectangle(cornerRadius: 16))
     }
 }
 

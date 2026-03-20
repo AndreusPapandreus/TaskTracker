@@ -41,10 +41,8 @@ public struct CreateTaskFeature {
         Reduce { state, action in
             switch action {
             case .submit:
-                print("Submit")
                 return .send(.delegate(.onSaved(task: state.task, shouldUpdate: state.originalTask != nil)))
             case .cancel:
-                print("Cancel")
                 return .send(.delegate(.onCancelled))
             default: return .none
             }
@@ -54,35 +52,16 @@ public struct CreateTaskFeature {
 
 struct CreateTaskView: View {
     @Bindable var store: StoreOf<CreateTaskFeature>
+    @State private var hasDueDate: Bool
+    
     public init(store: StoreOf<CreateTaskFeature>) {
         self.store = store
+        _hasDueDate = State(initialValue: store.task.deadline != nil)
     }
     
     var body: some View {
         VStack {
-            HStack {
-                Button(action: {
-                    store.send(.cancel)
-                }) {
-                    Label("Cancel", systemImage: "xmark")
-                        .font(.headline)
-                }.buttonStyle(.bordered)
-                
-                Spacer()
-                
-                Text(store.originalTask?.isEmpty ?? true ? "Create task" : "Update task")
-                    .font(.headline)
-                
-                Spacer()
-                
-                Button(action: {
-                    store.send(.submit)
-                }) {
-                    Label("Save", systemImage: "checkmark")
-                        .font(.headline)
-                }.buttonStyle(.borderedProminent)
-            }
-            .padding()
+            actionBlock
             
             Form {
                 Section("Task") {
@@ -126,25 +105,26 @@ struct CreateTaskView: View {
                 }
                 
                 Section("Deadline") {
-                    Toggle("Has due date", isOn: $store.task.hasDueDate)
-                        .onChange(of: store.task.hasDueDate) { oldValue, newValue in
+                    Toggle("Has due date", isOn: $hasDueDate)
+                        .onChange(of: hasDueDate) { oldValue, newValue in
                             if newValue {
                                 store.task.deadline = Date.now
                             } else {
                                 store.task.deadline = nil
                             }
                         }
-                    if store.task.hasDueDate {
+                    
+                    if hasDueDate {
                         DatePicker(
                             "Due date",
                             selection: $store.task.deadline.withDefault(.now),
                             displayedComponents: [.date, .hourAndMinute]
                         )
-                        .disabled(!store.task.hasDueDate)
+                        .disabled(!hasDueDate)
                     }
                 }
                 
-                if store.task.category?.isProtected == false || store.task.category == nil {
+                if shouldShowSecurityBlock() {
                     Section("Security") {
                         Toggle("Protect with biometrics/passcode", isOn: $store.task.isProtected)
                     }
@@ -152,6 +132,36 @@ struct CreateTaskView: View {
             }
         }
         .hideKeyboardOnTap()
+    }
+    
+    private var actionBlock: some View {
+        HStack {
+            Button(action: {
+                store.send(.cancel)
+            }) {
+                Label("Cancel", systemImage: "xmark")
+                    .font(.headline)
+            }.buttonStyle(.bordered)
+            
+            Spacer()
+            
+            Text(store.originalTask?.isEmpty ?? true ? "Create task" : "Update task")
+                .font(.headline)
+            
+            Spacer()
+            
+            Button(action: {
+                store.send(.submit)
+            }) {
+                Label("Save", systemImage: "checkmark")
+                    .font(.headline)
+            }.buttonStyle(.borderedProminent)
+        }
+        .padding()
+    }
+    
+    private func shouldShowSecurityBlock() -> Bool {
+        return !(store.task.category?.isProtected ?? false)
     }
     
     @ViewBuilder

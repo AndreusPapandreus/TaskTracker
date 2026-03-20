@@ -8,10 +8,14 @@
 import SwiftUI
 import ComposableArchitecture
 import Tabs
+import Authentication
+import FirebaseCore
 
-@Reducer(state: .equatable)
+@Reducer(state: .equatable, action: .equatable)
 public enum RootMode {
     case launching
+    case signup(AuthFeature)
+    case login(AuthFeature)
     case tabs(TabsFeature)
 }
 
@@ -23,19 +27,52 @@ public struct RootFeature {
         public init() {}
         public var mode: RootMode.State? = .launching
     }
-    public enum Action {
+    public enum Action: Equatable {
         case didFinishLaunching
+        case authStateChanged(AuthorizationState)
+        case showLogin
+        case showTabs
         case mode(RootMode.Action)
     }
+    
     public var body: some ReducerOf<Self> {
         Reduce { state, action in
             switch action {
             case .didFinishLaunching:
-                print("Did finish launching")
+                FirebaseApp.configure()
+                return .run { send in
+                    for await state in await AppStateManager.shared.authStateStream {
+                        await send(.authStateChanged(state))
+                    }
+                }
+                
+            case let .authStateChanged(state):
+                switch state {
+                case .unauthorized:
+                    return .send(.showLogin)
+                case let .authorized(user):
+                    return .send(.showTabs)
+                case .needsBiometricConfirmation:
+                    return .send(.showLogin)
+                }
+                
+            case .showTabs:
                 state.mode = .tabs(TabsFeature.State())
                 return .none
-            case .mode:
+            case .showLogin:
+                state.mode = .login(AuthFeature.State())
                 return .none
+                
+            case .mode(.login(.loginSuccess)), .mode(.signup(.signupSuccess)):
+                return .send(.showTabs)
+                
+            case .mode(.login(.delegate(.switchToSignup))):
+                state.mode = .signup(AuthFeature.State())
+                return .none
+            case .mode(.signup(.delegate(.switchToLogin))):
+                return .send(.showLogin)
+                
+            default: return .none
             }
         }
         .ifLet(\.mode, action: \.mode) {
@@ -53,9 +90,16 @@ public struct RootView: View {
         if let store = store.scope(state: \.mode, action: \.mode) {
             switch store.case {
             case .launching:
-                Text("Launching")
+                Text("Launching...")
+                
             case let .tabs(tabsStore):
                 TabsView(store: tabsStore)
+                
+            case let .signup(signupStore):
+                SignUpView(store: signupStore)
+                
+            case let .login(loginStore):
+                LoginView(store: loginStore)
             }
         }
     }
