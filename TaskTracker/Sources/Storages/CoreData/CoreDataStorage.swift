@@ -7,30 +7,36 @@
 
 import CoreData
 import Domain
+import Encryption
 
 public final class CoreDataStorage: @unchecked Sendable {
-    private let context: NSManagedObjectContext
+    public let context: NSManagedObjectContext
+    private let persistentContainer: NSPersistentContainer
+    private let encryptionClient: EncryptionClient
+    private let userdefaultsClient: UserDefaultsClient
     
-    public init() {
+    public init(encryptionClient: EncryptionClient, userdefaultsClient: UserDefaultsClient) {
         let model = Self.makeCoreDataModel()
         
-        let container = NSPersistentContainer(
+        self.persistentContainer = NSPersistentContainer(
             name: "TaskModel",
             managedObjectModel: model
         )
         
-        if let description = container.persistentStoreDescriptions.first {
+        if let description = self.persistentContainer.persistentStoreDescriptions.first {
             description.shouldMigrateStoreAutomatically = true
             description.shouldInferMappingModelAutomatically = true
         }
 
-        container.loadPersistentStores { _, error in
+        self.persistentContainer.loadPersistentStores { _, error in
             if let error {
                 fatalError("CoreData error: \(error)")
             }
         }
 
-        self.context = container.viewContext
+        self.context = self.persistentContainer.viewContext
+        self.encryptionClient = encryptionClient
+        self.userdefaultsClient = userdefaultsClient
     }
     
     static func makeCoreDataModel() -> NSManagedObjectModel {
@@ -42,6 +48,9 @@ public final class CoreDataStorage: @unchecked Sendable {
             makeAttribute(name: "title", type: .stringAttributeType),
             makeAttribute(name: "payload", type: .binaryDataAttributeType),
             makeAttribute(name: "isProtected", type: .booleanAttributeType),
+            makeAttribute(name: "syncStatusRaw", type: .stringAttributeType),
+            makeAttribute(name: "timestamp", type: .doubleAttributeType),
+            makeAttribute(name: "wasDeleted", type: .booleanAttributeType)
         ]
 
         let categoryEntity = NSEntityDescription()
@@ -53,7 +62,9 @@ public final class CoreDataStorage: @unchecked Sendable {
             makeAttribute(name: "categoryDescription", type: .stringAttributeType, optional: true),
             makeAttribute(name: "colorHex", type: .stringAttributeType, optional: true),
             makeAttribute(name: "isProtected", type: .booleanAttributeType),
-            makeAttribute(name: "timestamp", type: .doubleAttributeType)
+            makeAttribute(name: "timestamp", type: .doubleAttributeType),
+            makeAttribute(name: "syncStatusRaw", type: .stringAttributeType),
+            makeAttribute(name: "wasDeleted", type: .booleanAttributeType)
         ]
 
         let taskToCategory = NSRelationshipDescription()
@@ -69,7 +80,7 @@ public final class CoreDataStorage: @unchecked Sendable {
         categoryToTasks.destinationEntity = taskEntity
         categoryToTasks.minCount = 0
         categoryToTasks.maxCount = 0
-        categoryToTasks.deleteRule = .cascadeDeleteRule
+        categoryToTasks.deleteRule = .nullifyDeleteRule
         categoryToTasks.isOptional = true
 
         taskToCategory.inverseRelationship = categoryToTasks
@@ -91,12 +102,57 @@ public final class CoreDataStorage: @unchecked Sendable {
         return attr
     }
     
+    public static let lastSyncKey = "lastSyncDate"
+
+    public func getLastSyncDate() -> Date {
+        if let date: Date = userdefaultsClient.getValue(forKey: CoreDataStorage.lastSyncKey) {
+            return date
+        } else {
+            return Date(timeIntervalSince1970: 0)
+        }
+    }
+    
+    public func setLastSyncDate(_ date: Date) {
+        userdefaultsClient.setValue(date, for: CoreDataStorage.lastSyncKey)
+    }
+    
+    public func saveContext() throws {
+        if context.hasChanges {
+            try context.save()
+        }
+    }
+    
+    public func resetStore() throws {
+        guard let storeURL = persistentContainer.persistentStoreDescriptions.first?.url else { return }
+        
+        try persistentContainer.persistentStoreCoordinator.destroyPersistentStore(
+            at: storeURL,
+            ofType: NSSQLiteStoreType,
+            options: nil
+        )
+        
+        try persistentContainer.persistentStoreCoordinator.addPersistentStore(
+            ofType: NSSQLiteStoreType,
+            configurationName: nil,
+            at: storeURL,
+            options: nil
+        )
+    }
+    
     // MARK: - TasksPart
     
-    public func create(task: Task, encrypt: @escaping @Sendable (Data) throws -> Data) async throws {
+    public func create(task: Task) async throws {
         try await context.perform {
             let entity = TaskEntity(context: self.context)
-            try entity.update(from: task, context: self.context, encrypt: encrypt)
+            try entity.fill(from: task, newSyncStatus: .pendingCreate, context: self.context, encrypt: self.encryptionClient.encrypt)
+            try self.context.save()
+        }
+    }
+    
+    public func create(from rawTask: RawTask) async throws {
+        try await context.perform {
+            let entity = TaskEntity(context: self.context)
+            try entity.fill(from: rawTask, newSyncStatus: .synced, context: self.context)
             try self.context.save()
         }
     }
@@ -104,10 +160,55 @@ public final class CoreDataStorage: @unchecked Sendable {
     public func fetchTasks() async throws -> [Task] {
         let tasks = try await context.perform {
             let request: NSFetchRequest<TaskEntity> = TaskEntity.fetchRequest()
+            request.predicate = NSPredicate(
+                format: "syncStatusRaw != %@",
+                SyncStatus.pendingDelete.rawValue
+            )
             let entities = try self.context.fetch(request)
             return try entities.map { try Task(entity: $0) }
         }
         return tasks
+    }
+    
+    public func fetchTaskEntities() async throws -> [TaskEntity] {
+        try await context.perform {
+            let request: NSFetchRequest<TaskEntity> = TaskEntity.fetchRequest()
+            let entities = try self.context.fetch(request)
+            return entities
+        }
+    }
+    
+    public func fetchTaskEntities(for categoryId: UUID) async throws -> [TaskEntity] {
+        try await context.perform {
+            let request: NSFetchRequest<TaskEntity> = TaskEntity.fetchRequest()
+            request.predicate = NSPredicate(
+                format: "category.id == %@",
+                categoryId as CVarArg
+            )
+            return try self.context.fetch(request)
+        }
+    }
+    
+    public func fetchDecryptedTask(id: UUID) async throws -> Task {
+        try await context.perform {
+            let request: NSFetchRequest<TaskEntity> = TaskEntity.fetchRequest()
+            request.fetchLimit = 1
+            request.predicate = NSPredicate(
+                format: "id == %@ AND syncStatusRaw != %@",
+                id as CVarArg,
+                SyncStatus.pendingDelete.rawValue
+            )
+            
+            guard let entity = try self.context.fetch(request).first else {
+                throw NSError(domain: "Task not found or was deleted", code: 404)
+            }
+            guard let payload = entity.payload else {
+                throw NSError(domain: "Missing payload", code: 404)
+            }
+            
+            let decrypted = try self.encryptionClient.decrypt(payload)
+            return try JSONDecoder().decode(Task.self, from: decrypted)
+        }
     }
     
     public func fetchTaskEntity(id: UUID) async throws -> TaskEntity {
@@ -129,8 +230,9 @@ public final class CoreDataStorage: @unchecked Sendable {
             let request: NSFetchRequest<TaskEntity> = TaskEntity.fetchRequest()
             
             request.predicate = NSPredicate(
-                format: "category.id == %@",
-                categoryID as CVarArg
+                format: "category.id == %@ AND syncStatusRaw != %@",
+                categoryID as CVarArg,
+                SyncStatus.pendingDelete.rawValue
             )
             
             let entities = try self.context.fetch(request)
@@ -138,19 +240,55 @@ public final class CoreDataStorage: @unchecked Sendable {
         }
     }
     
-    public func update(task: Task, encrypt: @escaping @Sendable (Data) throws -> Data) async throws {
+    public func update(task: Task) async throws {
         try await context.perform {
             let request: NSFetchRequest<TaskEntity> = TaskEntity.fetchRequest()
             request.predicate = NSPredicate(format: "id == %@", task.id as CVarArg)
             
             guard let entity = try self.context.fetch(request).first else { return }
             
-            try entity.update(from: task, context: self.context, encrypt: encrypt)
+            try entity.fill(from: task, newSyncStatus: .pendingUpdate, context: self.context, encrypt: self.encryptionClient.encrypt)
             try self.context.save()
         }
     }
     
-    public func delete(taskID: UUID) async throws {
+    public func update(from rawTask: RawTask) async throws {
+        try await context.perform {
+            guard let uuid = UUID(uuidString: rawTask.id) else { throw NSError(domain: "Wrong id in raw task", code: 404) }
+            let request: NSFetchRequest<TaskEntity> = TaskEntity.fetchRequest()
+            request.predicate = NSPredicate(format: "id == %@", uuid as CVarArg)
+            request.fetchLimit = 1
+            
+            let existing = try self.context.fetch(request).first
+            
+            do {
+                if let existing {
+                    try existing.fill(from: rawTask, newSyncStatus: .synced, context: self.context)
+                } else {
+                    print("Creating a task entity that should have been updated. May be unexpected")
+                    let newEntity = TaskEntity(context: self.context)
+                    try newEntity.fill(from: rawTask, newSyncStatus: .synced, context: self.context)
+                }
+                try self.context.save()
+            } catch {
+                print("Couldn't fill data from raw task in the entity")
+            }
+        }
+    }
+    
+    public func softDelete(taskID: UUID) async throws {
+        try await context.perform {
+            let request: NSFetchRequest<TaskEntity> = TaskEntity.fetchRequest()
+            request.predicate = NSPredicate(format: "id == %@", taskID as CVarArg)
+            
+            if let entity = try self.context.fetch(request).first {
+                entity.syncStatus = .pendingDelete
+                try self.context.save()
+            }
+        }
+    }
+    
+    public func hardDelete(taskID: UUID) async throws {
         try await context.perform {
             let request: NSFetchRequest<TaskEntity> = TaskEntity.fetchRequest()
             request.predicate = NSPredicate(format: "id == %@", taskID as CVarArg)
@@ -167,15 +305,41 @@ public final class CoreDataStorage: @unchecked Sendable {
     public func fetchCategories() async throws -> [TaskCategory] {
         let categories = try await context.perform {
             let request: NSFetchRequest<CategoryEntity> = CategoryEntity.fetchRequest()
+            request.predicate = NSPredicate(
+                format: "syncStatusRaw != %@",
+                SyncStatus.pendingDelete.rawValue
+            )
             return try self.context.fetch(request).map(TaskCategory.init)
         }
         return categories
     }
     
+    public func fetchCategoryEntities() async throws -> [CategoryEntity] {
+        try await context.perform {
+            let request: NSFetchRequest<CategoryEntity> = CategoryEntity.fetchRequest()
+            let entities = try self.context.fetch(request)
+            return entities
+        }
+    }
+    
+    public func fetchCategoryEntity(id: UUID) async throws -> CategoryEntity {
+        try await context.perform {
+            let request: NSFetchRequest<CategoryEntity> = CategoryEntity.fetchRequest()
+            request.fetchLimit = 1
+            request.predicate = NSPredicate(format: "id == %@", id as CVarArg)
+            
+            guard let entity = try self.context.fetch(request).first else {
+                throw NSError(domain: "Category not found", code: 404)
+            }
+            
+            return entity
+        }
+    }
+    
     public func create(category: TaskCategory) async throws {
         try await context.perform {
             let entity = CategoryEntity(context: self.context)
-            category.toEntity(entity: entity, context: self.context)
+            entity.update(from: category, newSyncStatus: .pendingCreate, context: self.context)
             try self.context.save()
         }
     }
@@ -186,19 +350,32 @@ public final class CoreDataStorage: @unchecked Sendable {
             request.predicate = NSPredicate(format: "id == %@", category.id as CVarArg)
             
             guard let entity = try self.context.fetch(request).first else { return }
-            entity.update(from: category, context: self.context)
+            entity.update(from: category, newSyncStatus: .pendingUpdate, context: self.context)
             try self.context.save()
         }
     }
     
-    public func deleteCategory(id: UUID) async throws {
+    public func softDelete(categoryID: UUID) async throws {
         try await context.perform {
             let request: NSFetchRequest<CategoryEntity> = CategoryEntity.fetchRequest()
-            request.predicate = NSPredicate(format: "id == %@", id as CVarArg)
+            request.predicate = NSPredicate(format: "id == %@", categoryID as CVarArg)
             
-            guard let entity = try self.context.fetch(request).first else { return }
-            self.context.delete(entity)
-            try self.context.save()
+            if let entity = try self.context.fetch(request).first {
+                entity.syncStatus = .pendingDelete
+                try self.context.save()
+            }
+        }
+    }
+    
+    public func hardDelete(categoryID: UUID) async throws {
+        try await context.perform {
+            let request: NSFetchRequest<CategoryEntity> = CategoryEntity.fetchRequest()
+            request.predicate = NSPredicate(format: "id == %@", categoryID as CVarArg)
+            
+            if let entity = try self.context.fetch(request).first {
+                self.context.delete(entity)
+                try self.context.save()
+            }
         }
     }
 }

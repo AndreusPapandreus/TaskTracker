@@ -10,14 +10,16 @@ import Combine
 import Storages
 import Domain
 import Encryption
+import SyncPack
+import ComposableArchitecture
 
-@Observable
-@MainActor
-public final class AppStateManager {
-    public static let shared = AppStateManager()
-    private init() {
-        self.authSubject.send(getAuthState())
-    }
+@DependencyClient
+public struct AppStateClient: @unchecked Sendable {
+    @Dependency(\.syncClient) var syncClient
+    @Dependency(\.encryptionClient) var keychain
+    @Dependency(\.userDefaults) var userDefaults
+    
+    private var cancellables = Set<AnyCancellable>()
     private let authSubject = CurrentValueSubject<AuthorizationState, Never>(.unauthorized)
     
     public var authStateStream: AsyncStream<AuthorizationState> {
@@ -26,27 +28,28 @@ public final class AppStateManager {
             continuation.onTermination = { _ in cancellable.cancel() }
         }
     }
-    private(set) var user: User? {
-        get { UserDefaultsManager.shared.user }
-        set { UserDefaultsManager.shared.user = newValue }
-    }
     
-    func setUser(_ user: User) {
-        self.user = user
+    private init() {
         self.authSubject.send(getAuthState())
     }
     
-    public func logout() {
-        self.user = nil
-        Keychain.removeKeychainKey(account: EncryptionKeyStore.account)
-        self.authSubject.send(.unauthorized)
+    public func setUser(_ user: User) {
+        userDefaults.setValue(user, for: UserDefaultsClient.Keys.userKey.rawValue)
+        authSubject.send(getAuthState())
     }
     
-    @discardableResult
+    public func logout() {
+        userDefaults.setValue(nil, for: UserDefaultsClient.Keys.userKey.rawValue)
+        Keychain.removeKeychainKey(account: EncryptionKeyStore.account)
+        userDefaults.clearAll()
+        try? syncClient.coreData.resetStore()
+        authSubject.send(.unauthorized)
+    }
+    
     public func getAuthState() -> AuthorizationState {
         var result: AuthorizationState = .unauthorized
-        if let user = self.user {
-            if AppStateManager.checkLoginTimeout(user: user) {
+        if let user: User = userDefaults.getValue(forKey: UserDefaultsClient.Keys.userKey.rawValue) {
+            if AppStateClient.checkLoginTimeout(user: user) {
                 result = .authorized(user: user)
             } else {
                 result = .needsBiometricConfirmation(user: user)
@@ -55,17 +58,22 @@ public final class AppStateManager {
         return result
     }
     
-    static func checkLoginTimeout(_ interval: TimeInterval = 12*3600, user: User) -> Bool {
+    public static func checkLoginTimeout(_ interval: TimeInterval = 12*3600, user: User) -> Bool {
         guard let loginTimeString = user.loginTime,
-              let loginTimeInterval = TimeInterval(loginTimeString) else {
-            return false
-        }
-        
+              let loginTimeInterval = TimeInterval(loginTimeString) else { return false }
         let loginDate = Date(timeIntervalSince1970: loginTimeInterval)
-        let timeInterval = Date().timeIntervalSince(loginDate)
-        let timeoutThreshold: TimeInterval = interval
-        
-        return timeInterval < timeoutThreshold
+        return Date().timeIntervalSince(loginDate) < interval
+    }
+}
+
+extension AppStateClient: DependencyKey {
+    public static let liveValue = Self()
+}
+
+public extension DependencyValues {
+    var appStateClient: AppStateClient {
+        get { self[AppStateClient.self] }
+        set { self[AppStateClient.self] = newValue }
     }
 }
 

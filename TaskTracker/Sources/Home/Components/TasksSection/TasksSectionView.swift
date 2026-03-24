@@ -24,7 +24,7 @@ struct TasksSectionView: View {
                         .multilineTextAlignment(.center)
                 }
             } else {
-                ForEach(store.tasks) { task in
+                ForEach(store.tasks, id: \.id) { task in
                     TaskListItem(
                         showDetails: { store.send(.showTaskDetails(task)) },
                         onEdit: { store.send(.showTaskDialog(task)) },

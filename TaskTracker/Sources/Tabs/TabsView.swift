@@ -9,9 +9,12 @@ import SwiftUI
 import ComposableArchitecture
 import Home
 import Settings
+import SyncPack
 
 public struct TabsView: View {
+    @Environment(\.scenePhase) private var scenePhase
     @Bindable var store: StoreOf<TabsFeature>
+    
     public init(store: StoreOf<TabsFeature>) {
         self.store = store
     }
@@ -31,6 +34,11 @@ public struct TabsView: View {
                     Text("Settings")
                 }
                 .tag(Tab.settings)
+        }
+        .onChange(of: scenePhase) { phase in
+            if phase == .active {
+                store.send(.didBecomeActive)
+            }
         }
     }
 }

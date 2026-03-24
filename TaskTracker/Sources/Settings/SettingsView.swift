@@ -21,6 +21,7 @@ public struct SettingsFeature: Sendable {
     }
     
     @Dependency(\.authClient) var authClient
+    @Dependency(\.appStateClient) var appStateClient
     
     public var body: some ReducerOf<Self> {
         Reduce { state, action in
@@ -28,7 +29,7 @@ public struct SettingsFeature: Sendable {
             case .logout:
                 return .run { send in
                     try await authClient.logout()
-                    await AppStateManager.shared.logout()
+                    appStateClient.logout()
                 }
             default: return .none
             }

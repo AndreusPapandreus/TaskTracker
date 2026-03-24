@@ -31,12 +31,12 @@ public struct HomeView: View {
                 CategoriesSectionView(store: store)
                 TasksSectionView(store: store)
             }
-            .animation(.default, value: store.categories)
-            .animation(.default, value: store.tasks)
             .navigationTitle("Tasks Tracker")
             .navigationBarTitleDisplayMode(.large)
-            .onAppear {
-                store.send(.onAppear)
+            .task {
+                if !store.didLoad {
+                    store.send(.onAppear)
+                }
             }
             .sheet(
                 item: $store.scope(

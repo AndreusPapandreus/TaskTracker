@@ -19,6 +19,9 @@ public class TaskEntity: NSManagedObject {
     @NSManaged public var payload: Data?
     @NSManaged public var category: CategoryEntity?
     @NSManaged public var isProtected: Bool
+    @NSManaged public var syncStatusRaw: String
+    @NSManaged public var timestamp: Double
+    @NSManaged public var wasDeleted: Bool
 }
 
 extension TaskEntity: Identifiable {

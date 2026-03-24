@@ -10,6 +10,7 @@ import ComposableArchitecture
 import Tabs
 import Authentication
 import FirebaseCore
+import SyncPack
 
 @Reducer(state: .equatable, action: .equatable)
 public enum RootMode {
@@ -35,19 +36,25 @@ public struct RootFeature {
         case mode(RootMode.Action)
     }
     
+    @Dependency(\.appStateClient) var appStateClient
+    @Dependency(\.syncClient) var syncClient
+    
     public var body: some ReducerOf<Self> {
         Reduce { state, action in
             switch action {
             case .didFinishLaunching:
                 FirebaseApp.configure()
+                syncClient.scheduleSync()
+                let authStream = appStateClient.authStateStream
                 return .run { send in
-                    for await state in await AppStateManager.shared.authStateStream {
+                    for await state in authStream {
                         await send(.authStateChanged(state))
                     }
                 }
+                .cancellable(id: "auth_stream")
                 
-            case let .authStateChanged(state):
-                switch state {
+            case let .authStateChanged(newState):
+                switch newState {
                 case .unauthorized:
                     return .send(.showLogin)
                 case let .authorized(user):

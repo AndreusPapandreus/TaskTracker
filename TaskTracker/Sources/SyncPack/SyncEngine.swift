@@ -1,0 +1,273 @@
+//
+//  File.swift
+//  TaskTracker
+//
+//  Created by Andrii Sachok on 20.03.2026.
+//
+
+import Foundation
+import Repositories
+import Storages
+import NetworkPack
+import Domain
+import Encryption
+import Combine
+import ComposableArchitecture
+
+@DependencyClient
+public struct SyncClient: @unchecked Sendable {
+    public let coreData: CoreDataStorage
+    public var isSyncing: Bool
+    public var allSyncedPublisher: AnyPublisher<Void, Never>
+    public var scheduleSync: @Sendable () -> Void
+    public var syncIfNeeded: @Sendable () async -> Void
+}
+
+extension SyncClient: DependencyKey {
+    public static let liveValue: SyncClient = {
+        @Dependency(\.networkMonitor) var networkClient
+        @Dependency(\.encryptionClient) var encryptionClient
+        @Dependency(\.userDefaults) var userdefaultsClient
+        let coreData = CoreDataStorage(encryptionClient: encryptionClient, userdefaultsClient: userdefaultsClient)
+        let firestore = FirestoreRepository(
+            userId: {
+                let user: User? = userdefaultsClient.getValue(forKey: UserDefaultsClient.Keys.userKey.rawValue)
+                return user?.id
+            },
+            encryptionClient: encryptionClient
+        )
+        
+        let engine = SyncEngine(coreData: coreData, firestore: firestore, networkClient: networkClient)
+        
+        return SyncClient(
+            coreData: engine.coreData,
+            isSyncing: engine.isSyncing,
+            allSyncedPublisher: engine.allSyncedPublisher,
+            scheduleSync: { engine.scheduleSync() },
+            syncIfNeeded: { await engine.syncIfNeeded() }
+        )
+    }()
+}
+
+public extension DependencyValues {
+    var syncClient: SyncClient {
+        get { self[SyncClient.self] }
+        set { self[SyncClient.self] = newValue }
+    }
+}
+
+final class SyncEngine: @unchecked Sendable {
+    let coreData: CoreDataStorage
+    let firestore: FirestoreRepository
+    let networkClient: NetworkMonitorClient
+    
+    private var cancellables = Set<AnyCancellable>()
+    private let isSyncingProcess = CurrentValueSubject<Bool, Never>(false)
+    public var isSyncing: Bool {
+        isSyncingProcess.value
+    }
+    
+    init(coreData: CoreDataStorage, firestore: FirestoreRepository, networkClient: NetworkMonitorClient) {
+        self.coreData = coreData
+        self.firestore = firestore
+        self.networkClient = networkClient
+        
+        isSyncingProcess
+            .dropFirst()
+            .sink { isSyncing in
+            isSyncing ? print("__Syncing__") : print("__Synced__")
+        }
+        .store(in: &cancellables)
+    }
+    
+    private var syncTask: _Concurrency.Task<Void, Never>?
+    private let allSyncedSubject = PassthroughSubject<Void, Never>()
+    public var allSyncedPublisher: AnyPublisher<Void, Never> {
+        allSyncedSubject.eraseToAnyPublisher()
+    }
+
+    public func scheduleSync() {
+        syncTask?.cancel()
+        syncTask = _Concurrency.Task {
+            try? await _Concurrency.Task.sleep(nanoseconds: 1_000_000_000)
+            await syncIfNeeded()
+        }
+    }
+    
+    public func syncIfNeeded() async {
+        guard networkClient.isConnected else { return }
+        guard !isSyncing else { return }
+        
+        isSyncingProcess.send(true)
+        do {
+            try await pushLocalChanges()
+            try await pullRemoteChanges()
+            allSyncedSubject.send()
+        } catch {
+            print("Sync failed:", error)
+        }
+        isSyncingProcess.send(false)
+    }
+    
+    private func pushLocalChanges() async throws {
+        try await pushLocalCategoryChanges()
+        try await pushLocalTaskChanges()
+        try coreData.saveContext()
+    }
+    
+    private func pushLocalCategoryChanges() async throws {
+        let categoryEntities = try await coreData.fetchCategoryEntities()
+        let pendingCategories = categoryEntities.filter { $0.syncStatus != .synced }
+        
+        for category in pendingCategories {
+            let categoryDTO = CategoryDTO(from: category)
+            
+            switch category.syncStatus {
+            case .pendingCreate:
+                try await firestore.createCategory(categoryDTO)
+                category.syncStatus = .synced
+            case .pendingUpdate:
+                try await firestore.updateCategory(category: categoryDTO)
+                category.syncStatus = .synced
+            case .pendingDelete:
+                try await firestore.deleteCategory(id: categoryDTO.id)
+                guard let uuid = UUID(uuidString: categoryDTO.id) else { continue }
+                let taskEntities = try await coreData.fetchTaskEntities(for: uuid)
+                taskEntities.forEach({ $0.syncStatus = .pendingDelete })
+                try await coreData.hardDelete(categoryID: uuid)
+                try coreData.saveContext()
+                continue
+            case .synced:
+                continue
+            }
+        }
+    }
+    
+    private func pushLocalTaskChanges() async throws {
+        let taskEntities = try await coreData.fetchTaskEntities()
+        let pendingTasks = taskEntities.filter { $0.syncStatus != .synced }
+        
+        for task in pendingTasks {
+            let taskDTO = TaskDTO(using: task)
+            
+            switch task.syncStatus {
+            case .pendingCreate:
+                try await firestore.createTask(taskDTO)
+                task.syncStatus = .synced
+            case .pendingUpdate:
+                try await firestore.updateTask(task: taskDTO)
+                task.syncStatus = .synced
+            case .pendingDelete:
+                try await firestore.deleteTask(id: taskDTO.id)
+                guard let uuid = UUID(uuidString: taskDTO.id) else { continue }
+                try await coreData.hardDelete(taskID: uuid)
+                continue
+            case .synced:
+                continue
+            }
+        }
+    }
+    
+    private func pullRemoteChanges() async throws {
+        let lastSyncDate = coreData.getLastSyncDate()
+        
+        // MARK: - Categories
+        let remoteCategories = try await firestore.fetchCategoryDTOs(since: lastSyncDate)
+        try await syncLocalCategoriesWithRemote(remoteCategories: remoteCategories)
+        
+        // MARK: - Tasks
+        let remoteTasks = try await firestore.fetchTaskDTOs(since: lastSyncDate)
+        try await syncLocalTasksWithRemote(remoteTasks: remoteTasks)
+        
+        // MARK: - Last sync date
+        let newLastSyncDate = calculateLastSyncDate(previous: lastSyncDate, categoryDTOs: remoteCategories, taskDTOs: remoteTasks)
+
+        coreData.setLastSyncDate(newLastSyncDate)
+    }
+    
+    private func calculateLastSyncDate(previous: Date, categoryDTOs: [CategoryDTO], taskDTOs: [TaskDTO]) -> Date {
+        let timestamps = categoryDTOs.map(\.timestamp) + taskDTOs.map(\.timestamp)
+        
+        guard let maxTimestamp = timestamps.max() else {
+            return previous
+        }
+        
+        return max(previous, Date(timeIntervalSince1970: maxTimestamp))
+    }
+    
+    private func syncLocalCategoriesWithRemote(remoteCategories: [CategoryDTO]) async throws {
+        let localCategories = try await coreData.fetchCategoryEntities()
+        let localCategoriesMap = Dictionary(uniqueKeysWithValues: localCategories.map { ($0.id, $0) })
+        let remoteCategoryIDs = try await firestore.fetchAllCategoryIDs()
+        
+        for remote in remoteCategories {
+            guard let remoteId = UUID(uuidString: remote.id) else {
+                print("Broken remote category found")
+                continue
+            }
+            if let local = localCategoriesMap[remoteId] {
+                if remote.isDeleted {
+                    try await coreData.hardDelete(categoryID: local.id)
+                    continue
+                }
+                if local.syncStatus == .pendingDelete {
+                    continue
+                }
+                if remote.timestamp > local.timestamp {
+                    try await coreData.updateCategory( firestore.getCategoryFromDTO(remote))
+                }
+            } else {
+                if !remote.isDeleted {
+                    try await coreData.create(category: firestore.getCategoryFromDTO(remote))
+                }
+            }
+        }
+        
+        for local in localCategoriesMap {
+            let idString = local.key.uuidString
+            
+            if !remoteCategoryIDs.contains(idString) &&
+                local.value.syncStatus != .pendingCreate {
+                try await coreData.hardDelete(categoryID: local.key)
+            }
+        }
+    }
+    
+    private func syncLocalTasksWithRemote(remoteTasks: [TaskDTO]) async throws {
+        let localTasks = try await coreData.fetchTaskEntities()
+        let localTasksMap = Dictionary(uniqueKeysWithValues: localTasks.map { ($0.id, $0) })
+        let remoteIDs = try await firestore.fetchAllTaskIDs()
+        
+        for remote in remoteTasks {
+            guard let remoteId = UUID(uuidString: remote.id) else {
+                print("Broken remote task found")
+                continue
+            }
+            if let local = localTasksMap[remoteId] {
+                if remote.isDeleted {
+                    try await coreData.hardDelete(taskID: local.id)
+                    continue
+                }
+                if local.syncStatus == .pendingDelete {
+                    continue
+                }
+                if remote.timestamp > local.timestamp {
+                    try await coreData.update(from: remote.toRawTask())
+                }
+            } else {
+                if !remote.isDeleted {
+                    try await coreData.create(from: remote.toRawTask())
+                }
+            }
+        }
+        
+        for local in localTasksMap {
+            let idString = local.key.uuidString
+            
+            if !remoteIDs.contains(idString) &&
+                local.value.syncStatus != .pendingCreate {
+                try await coreData.hardDelete(taskID: local.key)
+            }
+        }
+    }
+}

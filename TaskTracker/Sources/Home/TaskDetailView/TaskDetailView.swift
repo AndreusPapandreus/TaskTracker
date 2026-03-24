@@ -28,7 +28,6 @@ public struct TaskDetailFeature : Sendable{
             case editTask(task: Task)
         }
     }
-    @Dependency(\.dismiss) var dismiss
     
     public var body: some ReducerOf<Self> {
         Reduce { state, action in
@@ -36,7 +35,6 @@ public struct TaskDetailFeature : Sendable{
             case .deleteTask:
                 return .run { [task = state.task] send in
                     await send(.delegate(.deleteTask(task: task)))
-                    await self.dismiss()
                 }
             default: return .none
             }

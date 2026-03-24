@@ -11,6 +11,7 @@ import Domain
 import Repositories
 import Storages
 import Encryption
+import SyncPack
 
 public enum AuthFlowError: Error, Equatable {
     case missingSecurityData
@@ -73,6 +74,8 @@ public struct AuthFeature: Sendable {
     }
     
     @Dependency(\.authClient) var authClient
+    @Dependency(\.appStateClient) var appStateClient
+    @Dependency(\.syncClient) var syncClient
     
     public var body: some ReducerOf<Self> {
         BindingReducer()
@@ -88,8 +91,8 @@ public struct AuthFeature: Sendable {
                         
                         try await UserRepository.shared.setUserData(userId: user.id, data: userData)
                         
-                        await AppStateManager.shared.setUser(user)
                         await send(.signupSuccess(user))
+                        appStateClient.setUser(user)
                     } catch let error as AuthFlowError {
                         await send(.failure(error))
                     } catch {
@@ -119,10 +122,8 @@ public struct AuthFeature: Sendable {
                         } catch {
                             throw AuthFlowError.keychainFailed
                         }
-                        
-                        await AppStateManager.shared.setUser(user)
                         await send(.loginSuccess(user))
-                        
+                        appStateClient.setUser(user)
                     } catch let error as AuthFlowError {
                         await send(.failure(error))
                     } catch {
@@ -130,6 +131,7 @@ public struct AuthFeature: Sendable {
                     }
                 }
             case .loginSuccess(let user):
+                syncClient.scheduleSync()
                 return .none
                 
             case .switchToSignupTapped:

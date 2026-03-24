@@ -9,12 +9,12 @@ import CoreData
 import Domain
 
 extension TaskEntity {
-    func update(
+    func fill(
         from task: Task,
+        newSyncStatus: SyncStatus,
         context: NSManagedObjectContext,
         encrypt: (Data) throws -> Data
     ) throws {
-
         self.id = task.id
         self.title = task.title
         self.isProtected = task.isProtected
@@ -33,12 +33,42 @@ extension TaskEntity {
         } else {
             self.category = nil
         }
+        
+        self.timestamp = task.timestamp
+        self.syncStatus = newSyncStatus
+        self.wasDeleted = false
+    }
+    
+    func fill(
+        from rawTask: RawTask,
+        newSyncStatus: SyncStatus,
+        context: NSManagedObjectContext
+    ) throws {
+        guard let uuid = UUID(uuidString: rawTask.id) else { throw NSError(domain: "Missing task id", code: 404) }
+        self.id = uuid
+        self.title = rawTask.title
+        self.isProtected = rawTask.isProtected
+        self.payload = rawTask.payload
+
+        if let categoryId = UUID(uuidString: rawTask.categoryId ?? "") {
+            self.category = CategoryEntity.findCategoryEntity(with: categoryId, context: context)
+        } else {
+            self.category = nil
+        }
+        
+        self.timestamp = rawTask.timestamp
+        self.syncStatus = newSyncStatus
+        self.wasDeleted = false
+    }
+    
+    public var syncStatus: SyncStatus {
+        get { SyncStatus(rawValue: syncStatusRaw) ?? .synced }
+        set { syncStatusRaw = newValue.rawValue }
     }
 }
 
 extension Task {
-    init(entity: TaskEntity) throws {
-        
+    public init(entity: TaskEntity) throws {
         guard let payload = entity.payload else {
             throw NSError(domain: "Missing payload", code: 404)
         }
@@ -58,7 +88,7 @@ extension Task {
                 deadline: nil,
                 createdAt: nil,
                 isProtected: entity.isProtected,
-                timestamp: nil
+                timestamp: entity.timestamp
             )
         } else {
             let task = try JSONDecoder().decode(Task.self, from: payload)
@@ -71,7 +101,7 @@ extension Task {
                 deadline: task.deadline,
                 createdAt: task.createdAt,
                 isProtected: entity.isProtected,
-                timestamp: task.timestamp
+                timestamp: entity.timestamp
             )
         }
     }

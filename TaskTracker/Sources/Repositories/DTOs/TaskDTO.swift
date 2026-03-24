@@ -7,39 +7,40 @@
 
 import Foundation
 import Domain
+import Storages
 
 public struct TaskDTO: Codable {
-    let id: String
+    public let id: String
     var title: String
     var categoryId: String?
     var payload: Data
     var isProtected: Bool
+    public var timestamp: Double
+    public var isDeleted: Bool
     
-    func toDomain(categories: [TaskCategory]) throws -> Task {
-        let categoriesMap = Dictionary(
-            uniqueKeysWithValues: categories.map { ($0.id.uuidString, $0) }
-        )
-        
-        return try toDomain(categories: categoriesMap)
+    init(
+        id: String,
+        title: String,
+        categoryId: String? = nil,
+        payload: Data,
+        isProtected: Bool,
+        timestamp: Double,
+        isDeleted: Bool
+    ) {
+        self.id = id
+        self.title = title
+        self.categoryId = categoryId
+        self.payload = payload
+        self.isProtected = isProtected
+        self.timestamp = timestamp
+        self.isDeleted = isDeleted
     }
     
-    private func toDomain(categories: [String: TaskCategory]) throws -> Task {
-        let id = UUID(uuidString: self.id) ?? UUID()
-        let category = categoryId.flatMap { categories[$0] }
-        
-        if self.isProtected {
-            return Task(
-                id: id,
-                title: self.title,
-                description: nil,
-                category: category,
-                deadline: nil,
-                createdAt: nil,
-                isProtected: self.isProtected,
-                timestamp: nil
-            )
-        } else {
-            return try JSONDecoder().decode(Task.self, from: self.payload)
-        }
+    public init(using entity: TaskEntity) {
+        self.init(id: entity.id.uuidString, title: entity.title ?? "", categoryId: entity.category?.id.uuidString, payload: entity.payload ?? Data(), isProtected: entity.isProtected, timestamp: entity.timestamp, isDeleted: entity.wasDeleted)
+    }
+    
+    public func toRawTask() -> RawTask {
+        return RawTask(id: self.id, title: self.title, categoryId: self.categoryId, payload: self.payload, isProtected: self.isProtected, timestamp: self.timestamp, isDeleted: self.isDeleted)
     }
 }

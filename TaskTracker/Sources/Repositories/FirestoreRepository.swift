@@ -10,51 +10,38 @@ import FirebaseFirestore
 import Domain
 import Storages
 import ComposableArchitecture
+import Encryption
+import CoreData
 
 protocol TasksRepositoryProtocol {
-    func createTask(_ task: Task) async throws
-    func fetchTask(id: String) async throws -> Task
-    func fetchTasks(categoryId: String) async throws -> [Task]
-    func fetchDecryptedTask(id: String) async throws -> Task
-    func fetchTasks() async throws -> [Task]
-    
-    func updateTask(task: Task) async throws
+    func createTask(_ task: TaskDTO) async throws
+    func updateTask(task: TaskDTO) async throws
     func deleteTask(id: String) async throws
-    func deleteCategoryTasks(id: String) async throws
-    
-    func subscribeToTasks(
-        completion: @escaping (Result<[Task], Error>) -> Void
-    )
     
     var tasksListener: ListenerRegistration? { get }
 }
 
 protocol CategoriesRepositoryProtocol {
-    func createCategory(_ category: TaskCategory) async throws
-    func fetchCategory(id: String) async throws -> TaskCategory
-    func fetchCategories() async throws -> [TaskCategory]
-    func updateCategory(category: TaskCategory) async throws
+    func createCategory(_ category: CategoryDTO) async throws
+    func updateCategory(category: CategoryDTO) async throws
     func deleteCategory(id: String) async throws
-    
-    func subscribeToCategories(
-        completion: @escaping (Result<[TaskCategory], Error>) -> Void
-    )
     
     var categoriesListener: ListenerRegistration? { get }
 }
 
-final class FirestoreRepository: TasksRepositoryProtocol, @unchecked Sendable {
+public final class FirestoreRepository: TasksRepositoryProtocol, @unchecked Sendable {
     var tasksListener: (any ListenerRegistration)?
     var categoriesListener: (any ListenerRegistration)?
     
     private let db: Firestore
-    private let encryption = DependencyValues._current.encryptionClient
     private let userId: () -> String?
+    private let encryptionClient: EncryptionClient
     private var allCategories: [TaskCategory] = []
     
-    init(db: Firestore = .firestore(), userId: @escaping () -> String?) {
+    public init(db: Firestore = .firestore(), userId: @escaping () -> String?, encryptionClient: EncryptionClient) {
         self.db = db
         self.userId = userId
+        self.encryptionClient = encryptionClient
     }
     
     deinit {
@@ -71,112 +58,40 @@ final class FirestoreRepository: TasksRepositoryProtocol, @unchecked Sendable {
             .collection(collection.rawValue)
     }
     
-    func createTask(_ task: Task) async throws {
-        let dto: TaskDTO
-        let data = try JSONEncoder().encode(task)
-        
-        if task.isProtected {
-            let encrypted = try encryption.encrypt(data)
-            
-            dto = TaskDTO(id: task.id.uuidString, title: task.title, categoryId: task.category?.id.uuidString, payload: encrypted, isProtected: task.isProtected)
-        } else {
-            dto = TaskDTO(id: task.id.uuidString, title: task.title, categoryId: task.category?.id.uuidString, payload: data, isProtected: task.isProtected)
-        }
-        
+    public func createTask(_ task: TaskDTO) async throws {
         try userCollection(.tasks)
-            .document(dto.id)
-            .setData(from: dto)
+            .document(task.id)
+            .setData(from: task)
     }
     
-    func fetchTask(id: String) async throws -> Domain.Task {
-        let doc = try await userCollection(.tasks)
-            .document(id)
-            .getDocument()
-        
-        let dto = try doc.data(as: TaskDTO.self)
-        return try dto.toDomain(categories: allCategories)
+    public func fetchAllTaskIDs() async throws -> Set<String> {
+        let snapshot = try await userCollection(.tasks).getDocuments()
+        return Set(snapshot.documents.map { $0.documentID })
     }
     
-    func fetchTasks(categoryId: String) async throws -> [Task] {
+    public func fetchTaskDTOs(since date: Date) async throws -> [TaskDTO] {
         let snapshot = try await userCollection(.tasks)
-            .whereField("categoryId", isEqualTo: categoryId)
+            .whereField("timestamp", isGreaterThan: Double(date.timeIntervalSince1970))
             .getDocuments()
         
-        return try snapshot.documents.map { doc in
-            let dto = try doc.data(as: TaskDTO.self)
-            return try dto.toDomain(categories: allCategories)
+        return try snapshot.documents.compactMap { doc in
+            return try doc.data(as: TaskDTO.self)
         }
     }
     
-    func fetchDecryptedTask(id: String) async throws -> Task {
-        let doc = try await userCollection(.tasks)
-            .document(id)
-            .getDocument()
-        
-        let dto = try doc.data(as: TaskDTO.self)
-        
-        let decrypted = try encryption.decrypt(dto.payload)
-        return try JSONDecoder().decode(Task.self, from: decrypted)
-    }
-    
-    func fetchTasks() async throws -> [Domain.Task] {
-        let snapshot = try await userCollection(.tasks).getDocuments()
-        
-        return try snapshot.documents.map { doc in
-            let dto = try doc.data(as: TaskDTO.self)
-            return try dto.toDomain(categories: allCategories)
-        }
-    }
-    
-    func updateTask(task: Task) async throws {
+    public func updateTask(task: TaskDTO) async throws {
         try await createTask(task)
     }
     
-    func deleteTask(id: String) async throws {
+    public func deleteTask(id: String) async throws {
         try await userCollection(.tasks)
             .document(id)
-            .delete()
+            .updateData([
+                "isDeleted": true,
+                "timestamp": Double(Date().timeIntervalSince1970)
+            ])
     }
     
-    func deleteCategoryTasks(id: String) async throws {
-        let collectionRef = try userCollection(.tasks)
-        
-        let querySnapshot = try await collectionRef
-            .whereField("categoryId", isEqualTo: id)
-            .getDocuments()
-
-        guard !querySnapshot.documents.isEmpty else { return }
-        let batch = collectionRef.firestore.batch()
-
-        for document in querySnapshot.documents {
-            batch.deleteDocument(document.reference)
-        }
-
-        try await batch.commit()
-    }
-    
-    func subscribeToTasks(completion: @escaping (Result<[Domain.Task], any Error>) -> Void) {
-        tasksListener = try? userCollection(.tasks)
-            .addSnapshotListener { snapshot, error in
-                
-                if let error {
-                    completion(.failure(error))
-                    return
-                }
-                
-                guard let snapshot else { return }
-                
-                do {
-                    let tasks = try snapshot.documents.map {
-                        try $0.data(as: TaskDTO.self).toDomain(categories: self.allCategories)
-                    }
-                    completion(.success(tasks))
-                } catch {
-                    completion(.failure(error))
-                }
-            }
-    }
-
     func stopListening() {
         tasksListener?.remove()
         tasksListener = nil
@@ -186,65 +101,41 @@ final class FirestoreRepository: TasksRepositoryProtocol, @unchecked Sendable {
 }
 
 extension FirestoreRepository: CategoriesRepositoryProtocol {
-    func createCategory(_ category: Domain.TaskCategory) async throws {
+    public func createCategory(_ category: CategoryDTO) async throws {
         try userCollection(.categories)
-            .document(category.id.uuidString)
+            .document(category.id)
             .setData(from: category)
     }
     
-    func fetchCategory(id: String) async throws -> Domain.TaskCategory {
-        let doc = try await userCollection(.categories)
-            .document(id)
-            .getDocument()
-        
-        let dto = try doc.data(as: CategoryDTO.self)
-        let category = try dto.toDomain()
-        if let index = self.allCategories.firstIndex(where: {$0.id == category.id}) {
-            self.allCategories[index] = category
-        }
-        return category
-    }
-    
-    func fetchCategories() async throws -> [Domain.TaskCategory] {
+    public func fetchAllCategoryIDs() async throws -> Set<String> {
         let snapshot = try await userCollection(.categories).getDocuments()
-        
-        let allCategories = try snapshot.documents.map { doc in
-            let dto = try doc.data(as: CategoryDTO.self)
-            return try dto.toDomain()
-        }
-        self.allCategories = allCategories
-        return allCategories
+        return Set(snapshot.documents.map { $0.documentID })
     }
     
-    func updateCategory(category: Domain.TaskCategory) async throws {
+    public func fetchCategoryDTOs(since date: Date) async throws -> [CategoryDTO] {
+        let snapshot = try await userCollection(.categories)
+            .whereField("timestamp", isGreaterThan: Double(date.timeIntervalSince1970))
+            .getDocuments()
+        
+        return try snapshot.documents.compactMap { doc in
+            return try doc.data(as: CategoryDTO.self)
+        }
+    }
+    
+    public func getCategoryFromDTO(_ dto: CategoryDTO) throws -> TaskCategory {
+        return try dto.toDomain()
+    }
+    
+    public func updateCategory(category: CategoryDTO) async throws {
         try await createCategory(category)
     }
     
-    func deleteCategory(id: String) async throws {
+    public func deleteCategory(id: String) async throws {
         try await userCollection(.categories)
             .document(id)
-            .delete()
-    }
-    
-    func subscribeToCategories(completion: @escaping (Result<[Domain.TaskCategory], any Error>) -> Void) {
-        categoriesListener = try? userCollection(.categories)
-            .addSnapshotListener { snapshot, error in
-                
-                if let error {
-                    completion(.failure(error))
-                    return
-                }
-                
-                guard let snapshot else { return }
-                
-                do {
-                    let categories = try snapshot.documents.map {
-                        try $0.data(as: CategoryDTO.self).toDomain()
-                    }
-                    completion(.success(categories))
-                } catch {
-                    completion(.failure(error))
-                }
-            }
+            .updateData([
+                "isDeleted": true,
+                "timestamp": Double(Date().timeIntervalSince1970)
+            ])
     }
 }

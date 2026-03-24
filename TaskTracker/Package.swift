@@ -41,6 +41,14 @@ let package = Package(
             targets: ["Encryption"]
         ),
         .library(
+            name: "NetworkPack",
+            targets: ["NetworkPack"]
+        ),
+        .library(
+            name: "SyncPack",
+            targets: ["SyncPack"]
+        ),
+        .library(
             name: "Tabs",
             targets: ["Tabs"]
         ),
@@ -83,7 +91,7 @@ let package = Package(
             name: "Authentication",
             dependencies: [
                 "Common",
-                "Repositories",
+                "SyncPack",
                 .product(name: "ComposableArchitecture", package: "swift-composable-architecture")
             ]
         ),
@@ -107,12 +115,20 @@ let package = Package(
         .target(
             name: "Storages",
             dependencies: [
-                "Domain"
+                "Domain",
+                "Encryption"
             ]
         ),
         .target(
             name: "Encryption",
             dependencies: [
+                .product(name: "ComposableArchitecture", package: "swift-composable-architecture")
+            ]
+        ),
+        .target(
+            name: "NetworkPack",
+            dependencies: [
+                "Extensions",
                 .product(name: "ComposableArchitecture", package: "swift-composable-architecture")
             ]
         ),
@@ -130,6 +146,14 @@ let package = Package(
             dependencies: ["Repositories"]
         ),
         .target(
+            name: "SyncPack",
+            dependencies: [
+                "Repositories",
+                "NetworkPack",
+                .product(name: "ComposableArchitecture", package: "swift-composable-architecture")
+            ]
+        ),
+        .target(
             name: "Tabs",
             dependencies: [
                 "Home",
@@ -144,8 +168,7 @@ let package = Package(
         .target(
             name: "Home",
             dependencies: [
-                "Repositories",
-                "Encryption",
+                "SyncPack",
                 .product(name: "ComposableArchitecture", package: "swift-composable-architecture")
             ]
         ),

@@ -37,8 +37,6 @@ public struct CategoryDetailFeature : Sendable {
             case showTaskDetails(task: Task)
         }
     }
-    @Dependency(\.dismiss) var dismiss
-    @Dependency(\.taskClient) var taskRepository
     
     public var body: some ReducerOf<Self> {
         Reduce { state, action in
@@ -46,7 +44,6 @@ public struct CategoryDetailFeature : Sendable {
             case .deleteCategory:
                 return .run { [category = state.category] send in
                     await send(.categoryDelegate(.deleteCategory(category: category)))
-                    await self.dismiss()
                 }
             default: return .none
             }

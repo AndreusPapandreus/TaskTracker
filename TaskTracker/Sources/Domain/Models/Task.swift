@@ -17,7 +17,7 @@ public struct Task: Identifiable, Hashable, Sendable, Codable {
     public var deadline: Date?
     public let createdAt: Date?
     public var isProtected: Bool
-    public var timestamp: Double?
+    public var timestamp: Double
 
     public init(
         id: UUID = UUID(),
@@ -27,7 +27,7 @@ public struct Task: Identifiable, Hashable, Sendable, Codable {
         deadline: Date?,
         createdAt: Date?,
         isProtected: Bool = false,
-        timestamp: Double? = Date().timeIntervalSince1970
+        timestamp: Double = Date().timeIntervalSince1970
     ) {
         self.id = id
         self.title = title
@@ -67,4 +67,11 @@ public extension Task {
     static func empty() -> Self {
         return Task(title: "", description: "", category: nil, deadline: nil, createdAt: Date())
     }
+}
+
+public enum SyncStatus: String, Sendable, Codable, CaseIterable {
+    case synced
+    case pendingCreate
+    case pendingUpdate
+    case pendingDelete
 }

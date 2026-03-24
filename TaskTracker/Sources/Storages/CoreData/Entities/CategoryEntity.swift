@@ -21,6 +21,8 @@ public class CategoryEntity: NSManagedObject {
     @NSManaged public var tasks: NSSet?
     @NSManaged public var isProtected: Bool
     @NSManaged public var timestamp: Double
+    @NSManaged public var syncStatusRaw: String
+    @NSManaged public var wasDeleted: Bool
 }
 
 extension CategoryEntity: Identifiable {

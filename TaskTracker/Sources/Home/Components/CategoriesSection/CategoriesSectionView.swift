@@ -23,7 +23,7 @@ struct CategoriesSectionView: View {
                         .multilineTextAlignment(.center)
                 }
             } else {
-                ForEach(store.categories) { category in
+                ForEach(store.categories, id: \.id) { category in
                     CategoryListItem(
                         showDetails: { store.send(.showCategoryDetails(category)) },
                         onEdit: { store.send(.showCategoryDialog(category)) },

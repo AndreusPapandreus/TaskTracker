@@ -49,29 +49,32 @@ struct TaskListItem: View {
                     
                     Spacer()
                     
-                    Menu {
-                        Button {
-                            onEdit()
+                    Group {
+                        Menu {
+                            Button {
+                                onEdit()
+                            } label: {
+                                Label("Edit", systemImage: "pencil")
+                            }
+                            
+                            Button(role: .destructive) {
+                                onDelete()
+                            } label: {
+                                Label("Delete", systemImage: "trash")
+                            }
                         } label: {
-                            Label("Edit", systemImage: "pencil")
+                            Image(systemName: "ellipsis.circle")
+                                .foregroundStyle(.blue)
+                                .font(.subheadline)
+                                .padding(8)
+                                .background(Color.white)
+                                .clipShape(RoundedRectangle(cornerRadius: 8))
                         }
-                        
-                        Button(role: .destructive) {
-                            onDelete()
-                        } label: {
-                            Label("Delete", systemImage: "trash")
-                        }
-                    } label: {
-                        Image(systemName: "ellipsis.circle")
-                            .foregroundStyle(.blue)
-                            .font(.subheadline)
-                            .padding(8)
-                            .background(Color.white)
-                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                        .buttonStyle(.plain)
+                        .tint(.blue)
+                        .disabled(task.createdAt == nil)
                     }
-                    .buttonStyle(.plain)
-                    .tint(.blue)
-                    .disabled(task.createdAt == nil)
+                    .onTapGesture {}
                 }
                 
                 HStack(alignment: .bottom) {

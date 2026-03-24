@@ -33,7 +33,11 @@ public struct TabsFeature {
         case tabSelected(Tab)
         case homeTab(HomeFeature.Action)
         case settingsTab(SettingsFeature.Action)
+        case didBecomeActive
     }
+    
+    @Dependency(\.syncClient) var syncClient
+    
     public var body: some ReducerOf<Self> {
         Scope(state: \.homeTab, action: \.homeTab) {
             HomeFeature()
@@ -47,6 +51,9 @@ public struct TabsFeature {
                 state.selectedTab = tab
                 return .none
             case .homeTab, .settingsTab:
+                return .none
+            case .didBecomeActive:
+                syncClient.scheduleSync()
                 return .none
             }
         }
