@@ -48,6 +48,8 @@ public struct TaskService: Sendable {
     }
     func deleteCategory(id: UUID) async throws {
         try await syncClient.coreData.softDelete(categoryID: id)
+        let taskEntities = try await syncClient.coreData.fetchTaskEntities(for: id)
+        try await syncClient.coreData.softDelete(taskEntities: taskEntities)
         syncClient.scheduleSync()
     }
     func decryptTask(task: Task) async throws -> Task {

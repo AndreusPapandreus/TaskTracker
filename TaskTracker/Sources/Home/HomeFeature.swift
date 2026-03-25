@@ -33,6 +33,12 @@ struct LoadingState: Equatable {
 public struct HomeFeature: Sendable {
     public init() {}
     
+    public enum UISyncStatus: Equatable, Sendable {
+        case failed
+        case finished
+        case started
+    }
+    
     @ObservableState
     public struct State: Equatable {
         public init() {}
@@ -49,6 +55,7 @@ public struct HomeFeature: Sendable {
         @Shared(.inMemory("unlocked_tasks")) var unlockedTasks: Set<UUID> = []
         @Shared(.inMemory("unlocked_categories")) var unlockedCategories: Set<UUID> = []
         var loadingState = LoadingState()
+        var syncStatus: UISyncStatus = .finished
         var path = StackState<Path.State>()
         @Presents var destination: Destination.State?
         @Presents var alert: AlertState<Action.Alert>?
@@ -56,6 +63,7 @@ public struct HomeFeature: Sendable {
     
     public enum Action: Equatable {
         case onAppear
+        case syncingChanged(UISyncStatus)
         
         case loadTasks(Bool)
         case loadCategories(Bool)
@@ -129,13 +137,26 @@ public struct HomeFeature: Sendable {
                 state.didLoad = true
                 return .merge(
                     .run { send in
-                        for await _ in syncClient.allSyncedPublisher.values {
-                            await send(.loadCategories(true))
-                            await send(.loadTasks(true))
+                        for await value in syncClient.isSyncingPublisher.values {
+                            await send(.syncingChanged(value ? .started : .finished), animation: .easeInOut)
+                        }
+                    },
+                    .run { send in
+                        for await value in syncClient.allSyncedPublisher.values {
+                            if value {
+                                await send(.loadCategories(true))
+                                await send(.loadTasks(true))
+                            } else {
+                                await send(.syncingChanged(.failed), animation: .easeInOut)
+                            }
                         }
                     },
                     .merge ([.send(.loadCategories(false)), .send(.loadTasks(false))])
                 )
+                
+            case let .syncingChanged(newValue):
+                state.syncStatus = newValue
+                return .none
                 
             case let .loadTasks(isFromSync):
                 state.loadingState.tasks = !isFromSync
@@ -194,6 +215,7 @@ public struct HomeFeature: Sendable {
                 return .none
                 
             case .deleteTask(let task):
+                state.path.removeAll(where: { $0.taskDetail?.task.id == task.id })
                 state.alert = AlertState {
                     TextState("Delete Task")
                 } actions: {
@@ -204,11 +226,12 @@ public struct HomeFeature: Sendable {
                         TextState("Cancel")
                     }
                 } message: {
-                    TextState("Are you sure you want to delete this task?")
+                    TextState("Are you sure you want to delete task «\(task.title)»?")
                 }
                 return .none
                 
             case .deleteCategory(let category):
+                state.path.removeAll(where: { $0.categoryDetail?.category.id == category.id })
                 state.alert = AlertState {
                     TextState("Delete Category")
                 } actions: {
@@ -219,12 +242,11 @@ public struct HomeFeature: Sendable {
                         TextState("Cancel")
                     }
                 } message: {
-                    TextState("Are you sure you want to delete this category?")
+                    TextState("Are you sure you want to delete category «\(category.name)»?")
                 }
                 return .none
                 
             case let .alert(.presented(.confirmDeleteTask(task))):
-                state.path.removeAll(where: { $0.taskDetail?.task.id == task.id })
                 guard let index = state.tasks.firstIndex(where: { $0.id == task.id }) else {
                     return .none
                 }
@@ -249,7 +271,6 @@ public struct HomeFeature: Sendable {
                 }
                 return .none
             case let .alert(.presented(.confirmDeleteCategory(category))):
-                state.path.removeAll(where: { $0.categoryDetail?.category.id == category.id })
                 guard let index = state.categories.firstIndex(where: { $0.id == category.id }) else {
                     return .none
                 }
@@ -257,6 +278,7 @@ public struct HomeFeature: Sendable {
                 return .run { send in
                     do {
                         try await taskClient.deleteCategory(id: category.id)
+                        await send(.loadTasks(false))
                     } catch {
                         await send(.deleteCategoryResponse(.failure(HomeError(title: error.localizedDescription)), removedCategory: removedCategory, index: index))
                     }
@@ -272,7 +294,7 @@ public struct HomeFeature: Sendable {
                 } message: {
                     TextState(error.title)
                 }
-                return .none
+                return .send(.loadTasks(false))
             case .alert:
                 return .none
             

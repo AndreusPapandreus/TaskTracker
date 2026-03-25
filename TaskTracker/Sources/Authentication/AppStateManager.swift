@@ -19,7 +19,6 @@ public struct AppStateClient: @unchecked Sendable {
     @Dependency(\.encryptionClient) var keychain
     @Dependency(\.userDefaults) var userDefaults
     
-    private var cancellables = Set<AnyCancellable>()
     private let authSubject = CurrentValueSubject<AuthorizationState, Never>(.unauthorized)
     
     public var authStateStream: AsyncStream<AuthorizationState> {

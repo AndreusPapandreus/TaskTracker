@@ -55,6 +55,7 @@ public struct SignUpView: View {
             Spacer()
         }
         .hideKeyboardOnTap()
+        .loadingOverlay(store.isLoading)
         .alert($store.scope(state: \.alert, action: \.alert))
     }
 }

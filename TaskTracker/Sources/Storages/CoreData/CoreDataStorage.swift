@@ -288,6 +288,13 @@ public final class CoreDataStorage: @unchecked Sendable {
         }
     }
     
+    public func softDelete(taskEntities: [TaskEntity]) async throws {
+        try await context.perform {
+            taskEntities.forEach({ $0.syncStatus = .pendingDelete })
+            try self.context.save()
+        }
+    }
+    
     public func hardDelete(taskID: UUID) async throws {
         try await context.perform {
             let request: NSFetchRequest<TaskEntity> = TaskEntity.fetchRequest()

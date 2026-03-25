@@ -55,6 +55,7 @@ public struct LoginView: View {
             
             Spacer()
         }
+        .loadingOverlay(store.isLoading)
         .hideKeyboardOnTap()
         .alert($store.scope(state: \.alert, action: \.alert))
     }

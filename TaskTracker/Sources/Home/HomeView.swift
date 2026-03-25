@@ -65,6 +65,19 @@ public struct HomeView: View {
                     .transition(.opacity)
             }
         }
+        .overlay(alignment: .topTrailing) {
+            if store.syncStatus == .started {
+                Text("Syncing..")
+                    .font(.headline)
+                    .foregroundStyle(.cyan)
+                    .padding(.trailing)
+            } else if store.syncStatus == .failed {
+                Text("Sync failed(")
+                    .font(.headline)
+                    .foregroundStyle(.red)
+                    .padding(.trailing)
+            }
+        }
         .overlay(alignment: .bottomTrailing) {
             FloatingActionButton(store: store, isExpanded: $isExpanded)
         }

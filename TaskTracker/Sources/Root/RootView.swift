@@ -37,14 +37,12 @@ public struct RootFeature {
     }
     
     @Dependency(\.appStateClient) var appStateClient
-    @Dependency(\.syncClient) var syncClient
     
     public var body: some ReducerOf<Self> {
         Reduce { state, action in
             switch action {
             case .didFinishLaunching:
                 FirebaseApp.configure()
-                syncClient.scheduleSync()
                 let authStream = appStateClient.authStateStream
                 return .run { send in
                     for await state in authStream {

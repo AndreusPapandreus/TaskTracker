@@ -44,6 +44,7 @@ public struct AuthFeature: Sendable {
         public init() {}
         var email: String = ""
         var pwd: String = ""
+        var isLoading: Bool = false
         var isFormValid: Bool {
             email.count > 5 && pwd.count > 3
         }
@@ -82,6 +83,7 @@ public struct AuthFeature: Sendable {
         Reduce { state, action in
             switch action {
             case .signup:
+                state.isLoading = true
                 return .run { [email = state.email, pwd = state.pwd] send in
                     do {
                         let user = try await authClient.signUp(email: email, password: pwd)
@@ -100,9 +102,11 @@ public struct AuthFeature: Sendable {
                     }
                 }
             case .signupSuccess(let user):
+                state.isLoading = false
                 return .none
             
             case .login:
+                state.isLoading = true
                 return .run { [email = state.email, pwd = state.pwd] send in
                     do {
                         let user = try await authClient.login(email, pwd)
@@ -131,6 +135,7 @@ public struct AuthFeature: Sendable {
                     }
                 }
             case .loginSuccess(let user):
+                state.isLoading = false
                 syncClient.scheduleSync()
                 return .none
                 
@@ -141,6 +146,7 @@ public struct AuthFeature: Sendable {
                 return .send(.delegate(.switchToLogin))
                 
             case .failure(let error):
+                state.isLoading = false
                 state.alert = AlertState {
                     TextState("Error")
                 } actions: {

@@ -63,7 +63,7 @@ struct CreateTaskView: View {
         VStack {
             actionBlock
             
-            Form {
+            List {
                 Section("Task") {
                     TextField(
                         "Title",
@@ -97,6 +97,9 @@ struct CreateTaskView: View {
                     } else {
                         VStack(spacing: 8) {
                             self.categoryItemView(category: nil)
+                                .onTapGesture {
+                                    store.task.category = nil
+                                }
                             ForEach(store.taskCategories) { category in
                                 self.categoryItemView(category: category)
                             }
@@ -166,27 +169,24 @@ struct CreateTaskView: View {
     
     @ViewBuilder
     private func categoryItemView(category: TaskCategory?) -> some View {
-        Button {
-            store.task.category = category
-        } label: {
-            HStack {
-                Label(category?.name ?? "None", systemImage: category?.isProtected ?? false ? "lock" : "folder.fill")
-                Spacer()
-                if store.task.category == category {
-                    Image(systemName: "checkmark.circle.fill")
-                        .foregroundStyle(.green)
-                }
+        HStack {
+            Label(category?.name ?? "None", systemImage: category?.isProtected ?? false ? "lock" : "folder.fill")
+            Spacer()
+            if store.task.category == category {
+                Image(systemName: "checkmark.circle.fill")
+                    .foregroundStyle(.green)
             }
-            .padding(.vertical, 6)
-            .padding(.horizontal, 10)
-            .background(
-                RoundedRectangle(cornerRadius: 8)
-                    .fill(store.task.category == category ? Color.green.opacity(0.15) : Color.clear)
-            )
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-
+        .padding(.vertical, 6)
+        .padding(.horizontal, 10)
+        .background(
+            RoundedRectangle(cornerRadius: 8)
+                .fill(store.task.category == category ? Color.green.opacity(0.15) : Color.clear)
+        )
+        .contentShape(Rectangle())
+        .onTapGesture {
+            store.task.category = category
+        }
     }
 }
 

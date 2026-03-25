@@ -14,6 +14,7 @@ import SyncPack
 public struct TabsView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Bindable var store: StoreOf<TabsFeature>
+    @State private var lastPhase: ScenePhase = .active
     
     public init(store: StoreOf<TabsFeature>) {
         self.store = store
@@ -35,8 +36,14 @@ public struct TabsView: View {
                 }
                 .tag(Tab.settings)
         }
-        .onChange(of: scenePhase) { phase in
-            if phase == .active {
+        .onChange(of: scenePhase) { newPhase in
+            defer {
+                if newPhase == .active || newPhase == .background {
+                    lastPhase = newPhase
+                }
+            }
+            
+            if newPhase == .active && lastPhase == .background {
                 store.send(.didBecomeActive)
             }
         }

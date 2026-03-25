@@ -17,8 +17,8 @@ import ComposableArchitecture
 @DependencyClient
 public struct SyncClient: @unchecked Sendable {
     public let coreData: CoreDataStorage
-    public var isSyncing: Bool
-    public var allSyncedPublisher: AnyPublisher<Void, Never>
+    public var isSyncingPublisher: AnyPublisher<Bool, Never>
+    public var allSyncedPublisher: AnyPublisher<Bool, Never>
     public var scheduleSync: @Sendable () -> Void
     public var syncIfNeeded: @Sendable () async -> Void
 }
@@ -41,7 +41,7 @@ extension SyncClient: DependencyKey {
         
         return SyncClient(
             coreData: engine.coreData,
-            isSyncing: engine.isSyncing,
+            isSyncingPublisher: engine.isSyncingPublisher,
             allSyncedPublisher: engine.allSyncedPublisher,
             scheduleSync: { engine.scheduleSync() },
             syncIfNeeded: { await engine.syncIfNeeded() }
@@ -63,14 +63,24 @@ final class SyncEngine: @unchecked Sendable {
     
     private var cancellables = Set<AnyCancellable>()
     private let isSyncingProcess = CurrentValueSubject<Bool, Never>(false)
-    public var isSyncing: Bool {
+    private var isSyncing: Bool {
         isSyncingProcess.value
+    }
+    public var isSyncingPublisher: AnyPublisher<Bool, Never> {
+        isSyncingProcess.eraseToAnyPublisher()
     }
     
     init(coreData: CoreDataStorage, firestore: FirestoreRepository, networkClient: NetworkMonitorClient) {
         self.coreData = coreData
         self.firestore = firestore
         self.networkClient = networkClient
+        
+        networkClient.isConnectedPublisher
+            .removeDuplicates()
+            .sink { isConnected in
+                isConnected ? self.scheduleSync() : nil
+            }
+            .store(in: &cancellables)
         
         isSyncingProcess
             .dropFirst()
@@ -81,16 +91,16 @@ final class SyncEngine: @unchecked Sendable {
     }
     
     private var syncTask: _Concurrency.Task<Void, Never>?
-    private let allSyncedSubject = PassthroughSubject<Void, Never>()
-    public var allSyncedPublisher: AnyPublisher<Void, Never> {
+    private let allSyncedSubject = PassthroughSubject<Bool, Never>()
+    public var allSyncedPublisher: AnyPublisher<Bool, Never> {
         allSyncedSubject.eraseToAnyPublisher()
     }
 
     public func scheduleSync() {
-        syncTask?.cancel()
-        syncTask = _Concurrency.Task {
-            try? await _Concurrency.Task.sleep(nanoseconds: 1_000_000_000)
-            await syncIfNeeded()
+        guard syncTask == nil else { return }
+        syncTask = _Concurrency.Task { [weak self] in
+            defer { self?.syncTask = nil }
+            await self?.syncIfNeeded()
         }
     }
     
@@ -102,9 +112,10 @@ final class SyncEngine: @unchecked Sendable {
         do {
             try await pushLocalChanges()
             try await pullRemoteChanges()
-            allSyncedSubject.send()
+            allSyncedSubject.send(true)
         } catch {
             print("Sync failed:", error)
+            allSyncedSubject.send(false)
         }
         isSyncingProcess.send(false)
     }
@@ -132,11 +143,7 @@ final class SyncEngine: @unchecked Sendable {
             case .pendingDelete:
                 try await firestore.deleteCategory(id: categoryDTO.id)
                 guard let uuid = UUID(uuidString: categoryDTO.id) else { continue }
-                let taskEntities = try await coreData.fetchTaskEntities(for: uuid)
-                taskEntities.forEach({ $0.syncStatus = .pendingDelete })
                 try await coreData.hardDelete(categoryID: uuid)
-                try coreData.saveContext()
-                continue
             case .synced:
                 continue
             }
@@ -161,7 +168,6 @@ final class SyncEngine: @unchecked Sendable {
                 try await firestore.deleteTask(id: taskDTO.id)
                 guard let uuid = UUID(uuidString: taskDTO.id) else { continue }
                 try await coreData.hardDelete(taskID: uuid)
-                continue
             case .synced:
                 continue
             }
