@@ -27,7 +27,6 @@ extension AuthServiceClient: DependencyKey {
                     .createUser(withEmail: email, password: password)
                 
                 return Domain.User(firebaseUser: result.user)
-                
             },
             login: { email, password in
                 let result = try await Auth.auth()

@@ -13,9 +13,9 @@ struct CategoriesSectionView: View {
     
     var body: some View {
         Section("Categories") {
-            if store.loadingState.categories {
+            if store.categoriesState.loadingState.isLoading {
                 ProgressView()
-            } else if store.categories.isEmpty {
+            } else if store.categoriesState.categories.isEmpty {
                 VStack {
                     Text("You don’t have any categories, just add a new one")
                         .foregroundStyle(.gray)
@@ -23,12 +23,13 @@ struct CategoriesSectionView: View {
                         .multilineTextAlignment(.center)
                 }
             } else {
-                ForEach(store.categories, id: \.id) { category in
+                ForEach(store.categoriesState.categories, id: \.id) { category in
                     CategoryListItem(
-                        showDetails: { store.send(.showCategoryDetails(category)) },
-                        onEdit: { store.send(.showCategoryDialog(category)) },
-                        onDelete: { store.send(.deleteCategory(category)) }, unlock: { store.send(.unlockCategory(category)) },
-                        category: category, isUnlocked: store.unlockedCategories.contains(category.id)
+                        showDetails: { store.send(.navigation(.showCategoryDetails(category))) },
+                        onEdit: { store.send(.category(.showCategoryDialog(category))) },
+                        onDelete: { store.send(.navigation(.deleteCategoryConfirmation(category))) },
+                        unlock: { store.send(.category(.unlockCategory(category))) },
+                        category: category, isUnlocked: store.categoriesState.unlockedCategories.contains(category.id)
                     )
                 }
                 .listRowSeparator(.hidden)

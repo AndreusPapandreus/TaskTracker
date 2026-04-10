@@ -17,7 +17,10 @@ public struct HomeView: View {
     
     public var body: some View {
         NavigationStack(
-            path: $store.scope(state: \.path, action: \.path)
+            path: $store.scope(
+                state: \.navigationState.path,
+                action: \.navigation.path
+            )
         ) {
             homeView
         } destination: { store in
@@ -40,8 +43,8 @@ public struct HomeView: View {
             }
             .sheet(
                 item: $store.scope(
-                    state: \.destination,
-                    action: \.destination
+                    state: \.navigationState.destination,
+                    action: \.navigation.destination
                 )
             ) { destinationStore in
                 switch destinationStore.case {
@@ -81,7 +84,10 @@ public struct HomeView: View {
         .overlay(alignment: .bottomTrailing) {
             FloatingActionButton(store: store, isExpanded: $isExpanded)
         }
-        .alert($store.scope(state: \.alert, action: \.alert))
+        .alert($store.scope(
+            state: \.navigationState.alert,
+            action: \.navigation.alert
+        ))
     }
 }
 

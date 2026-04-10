@@ -9,7 +9,7 @@ import SwiftUI
 import ComposableArchitecture
 
 struct HomeDestinationView: View {
-    let store: Store<HomeFeature.Path.State, HomeFeature.Path.Action>
+    let store: Store<NavigationFeature.Path.State, NavigationFeature.Path.Action>
 
     var body: some View {
         switch store.state {

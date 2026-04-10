@@ -37,12 +37,38 @@ public struct AppStateClient: @unchecked Sendable {
         authSubject.send(getAuthState())
     }
     
-    public func logout() {
-        userDefaults.setValue(nil, for: UserDefaultsClient.Keys.userKey.rawValue)
+    private func clearMediaFiles() throws {
+        let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        let mediaFolder = appSupport.appendingPathComponent("media", isDirectory: true)
+        
+        if FileManager.default.fileExists(atPath: mediaFolder.path) {
+            try FileManager.default.removeItem(at: mediaFolder)
+        }
+        
+        try FileManager.default.createDirectory(at: mediaFolder, withIntermediateDirectories: true)
+        
+        let cacheURL = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        let mediaDir = cacheURL.appendingPathComponent("media", isDirectory: true)
+        
+        if FileManager.default.fileExists(atPath: mediaDir.path) {
+            try FileManager.default.removeItem(at: mediaDir)
+        }
+    }
+    
+    private func cleanStorages() throws {
+        try clearMediaFiles()
         Keychain.removeKeychainKey(account: EncryptionKeyStore.account)
         userDefaults.clearAll()
-        try? syncClient.coreData.resetStore()
-        authSubject.send(.unauthorized)
+        try syncClient.coreData.resetStore()
+    }
+    
+    public func logout() {
+        do {
+            try cleanStorages()
+            authSubject.send(.unauthorized)
+        } catch {
+            print(error.localizedDescription)
+        }
     }
     
     public func getAuthState() -> AuthorizationState {

@@ -17,6 +17,7 @@ public class TaskEntity: NSManagedObject {
     @NSManaged public var id: UUID
     @NSManaged public var title: String?
     @NSManaged public var payload: Data?
+    @NSManaged public var media: Set<MediaEntity>?
     @NSManaged public var category: CategoryEntity?
     @NSManaged public var isProtected: Bool
     @NSManaged public var syncStatusRaw: String

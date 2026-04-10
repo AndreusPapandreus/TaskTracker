@@ -36,8 +36,9 @@ extension SyncClient: DependencyKey {
             },
             encryptionClient: encryptionClient
         )
+        let firebaseStorage = FirebaseStorageClient()
         
-        let engine = SyncEngine(coreData: coreData, firestore: firestore, networkClient: networkClient)
+        let engine = SyncEngine(coreData: coreData, firestore: firestore, firebaseStorage: firebaseStorage, networkClient: networkClient)
         
         return SyncClient(
             coreData: engine.coreData,
@@ -59,6 +60,7 @@ public extension DependencyValues {
 final class SyncEngine: @unchecked Sendable {
     let coreData: CoreDataStorage
     let firestore: FirestoreRepository
+    let firebaseStorage: FirebaseStorageClient
     let networkClient: NetworkMonitorClient
     
     private var cancellables = Set<AnyCancellable>()
@@ -70,9 +72,10 @@ final class SyncEngine: @unchecked Sendable {
         isSyncingProcess.eraseToAnyPublisher()
     }
     
-    init(coreData: CoreDataStorage, firestore: FirestoreRepository, networkClient: NetworkMonitorClient) {
+    init(coreData: CoreDataStorage, firestore: FirestoreRepository, firebaseStorage: FirebaseStorageClient, networkClient: NetworkMonitorClient) {
         self.coreData = coreData
         self.firestore = firestore
+        self.firebaseStorage = firebaseStorage
         self.networkClient = networkClient
         
         networkClient.isConnectedPublisher
@@ -81,13 +84,6 @@ final class SyncEngine: @unchecked Sendable {
                 isConnected ? self.scheduleSync() : nil
             }
             .store(in: &cancellables)
-        
-        isSyncingProcess
-            .dropFirst()
-            .sink { isSyncing in
-            isSyncing ? print("__Syncing__") : print("__Synced__")
-        }
-        .store(in: &cancellables)
     }
     
     private var syncTask: _Concurrency.Task<Void, Never>?
@@ -155,6 +151,7 @@ final class SyncEngine: @unchecked Sendable {
         let pendingTasks = taskEntities.filter { $0.syncStatus != .synced }
         
         for task in pendingTasks {
+            try await syncMediaIfNeeded(for: task)
             let taskDTO = TaskDTO(using: task)
             
             switch task.syncStatus {
@@ -172,6 +169,70 @@ final class SyncEngine: @unchecked Sendable {
                 continue
             }
         }
+    }
+    
+    private func localItemURL(from fileName: String?) throws -> URL {
+        guard let fileName = fileName, fileName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false else {
+            throw NSError(domain: "No file name given", code: 404)
+        }
+        let fileManager = FileManager.default
+        let appSupport = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        let mediaFolder = appSupport.appendingPathComponent("media", isDirectory: true)
+        
+        if fileManager.fileExists(atPath: mediaFolder.path) {
+            return mediaFolder.appendingPathComponent(fileName)
+        }
+        throw NSError(domain: "Couldn't find local media url", code: 404)
+    }
+    
+    private func syncMediaIfNeeded(for task: TaskEntity) async throws {
+        guard let mediaSet = task.media else { return }
+        
+        var toDelete: [MediaEntity] = []
+        
+        for media in mediaSet {
+            if media.syncStatus == .synced || media.syncStatus == .uploading {
+                continue
+            }
+            if media.syncStatus == .pendingDelete {
+                if media.syncStatus == .pendingDelete {
+                    if let remoteURL = media.remoteURL {
+                        do {
+                            try await firebaseStorage.delete(remoteURL: remoteURL)
+                        } catch {
+                            media.syncStatus = .failed
+                            continue
+                        }
+                    }
+                    
+                    toDelete.append(media)
+                    continue
+                }
+            } else if media.syncStatus == .pendingCreate {
+                let localFileURL = try localItemURL(from: media.localFileName)
+                do {
+                    media.syncStatus = .uploading
+                    
+                    let remoteURL = try await firebaseStorage.upload(
+                        fileURL: localFileURL,
+                        path: storagePath(for: task, media: media)
+                    )
+                    
+                    media.remoteURL = remoteURL.absoluteString
+                    media.syncStatus = .synced
+                } catch {
+                    media.syncStatus = .failed
+                    throw error
+                }
+            }
+        }
+        
+        toDelete.forEach { coreData.context.delete($0) }
+        try coreData.saveContext()
+    }
+    
+    private func storagePath(for task: TaskEntity, media: MediaEntity) -> String {
+        return "\(firestore.userId() ?? "unknown")/\(media.type)s/\(task.id.uuidString)/\(media.id.uuidString)"
     }
     
     private func pullRemoteChanges() async throws {

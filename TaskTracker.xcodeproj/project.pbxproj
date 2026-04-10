@@ -11,6 +11,7 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		6D4A2A2D2F744A42001271F9 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; name = Info.plist; path = TaskTracker/Info.plist; sourceTree = "<group>"; };
 		6DAFFC092F5B326E008494BF /* TaskTracker.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = TaskTracker.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		6DAFFC172F5B32D0008494BF /* TaskTracker */ = {isa = PBXFileReference; lastKnownFileType = wrapper; path = TaskTracker; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -38,6 +39,7 @@
 		6DAFFC002F5B326E008494BF = {
 			isa = PBXGroup;
 			children = (
+				6D4A2A2D2F744A42001271F9 /* Info.plist */,
 				6DAFFC172F5B32D0008494BF /* TaskTracker */,
 				6DAFFC0B2F5B326E008494BF /* App */,
 				6DAFFC0A2F5B326E008494BF /* Products */,
@@ -264,6 +266,8 @@
 				DEVELOPMENT_TEAM = PU96J63L6L;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = TaskTracker/Info.plist;
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "This app needs microphone access to record audio tasks.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -301,6 +305,8 @@
 				DEVELOPMENT_TEAM = PU96J63L6L;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = TaskTracker/Info.plist;
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "This app needs microphone access to record audio tasks.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;

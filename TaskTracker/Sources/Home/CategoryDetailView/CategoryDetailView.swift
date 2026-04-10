@@ -8,48 +8,6 @@
 import SwiftUI
 import ComposableArchitecture
 import Domain
-import Repositories
-
-@Reducer
-public struct CategoryDetailFeature : Sendable {
-    public init() {}
-    @ObservableState
-    public struct State: Equatable {
-        public init(category: TaskCategory) {
-            self.category = category
-        }
-        let category: TaskCategory
-        @Shared(.inMemory("all_tasks")) var allTasks: [Task] = []
-        @Shared(.inMemory("unlocked_tasks")) var unlockedTasks: Set<UUID> = []
-        var tasks: [Task] {
-            return allTasks.filter({$0.category?.id == category.id})
-        }
-    }
-    public enum Action: Equatable {
-        case deleteCategory
-        case categoryDelegate(Delegate)
-        
-        public enum Delegate: Equatable {
-            case deleteCategory(category: TaskCategory)
-            case deleteTask(task: Task)
-            case editTask(task: Task)
-            case unlockTask(task: Task)
-            case showTaskDetails(task: Task)
-        }
-    }
-    
-    public var body: some ReducerOf<Self> {
-        Reduce { state, action in
-            switch action {
-            case .deleteCategory:
-                return .run { [category = state.category] send in
-                    await send(.categoryDelegate(.deleteCategory(category: category)))
-                }
-            default: return .none
-            }
-        }
-    }
-}
 
 struct CategoryDetailView: View {
     @Bindable var store: StoreOf<CategoryDetailFeature>
@@ -90,6 +48,7 @@ struct CategoryDetailView: View {
                 }
             }
         }
+        .alert($store.scope(state: \.destination?.alert, action: \.destination.alert))
         .navigationTitle(store.category.name)
         .navigationBarTitleDisplayMode(.large)
     }

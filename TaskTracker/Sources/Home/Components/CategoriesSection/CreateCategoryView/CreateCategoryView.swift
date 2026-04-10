@@ -23,6 +23,8 @@ public struct CreateCategoryFeature {
         var category: TaskCategory
     }
     public enum Action: BindableAction, Equatable {
+        case finalColorSelected(Color)
+        case validate
         case submit
         case cancel
         case binding(BindingAction<State>)
@@ -37,6 +39,14 @@ public struct CreateCategoryFeature {
         BindingReducer()
         Reduce { state, action in
             switch action {
+            case let .finalColorSelected(color):
+                state.category.colorHex = color.toHex()
+                return .none
+            case .validate:
+                guard !state.category.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                    return .none
+                }
+                return .send(.submit)
             case .submit:
                 return .send(.delegate(.onSaved(category: state.category, shouldUpdate: state.originalCategory != nil)))
             case .cancel:
@@ -111,8 +121,8 @@ struct CreateCategoryView: View {
             Spacer()
             
             Button(action: {
-                store.category.colorHex = color.toHex()
-                store.send(.submit)
+                store.send(.finalColorSelected(color))
+                store.send(.validate)
             }) {
                 Label("Save", systemImage: "checkmark")
                     .font(.headline)

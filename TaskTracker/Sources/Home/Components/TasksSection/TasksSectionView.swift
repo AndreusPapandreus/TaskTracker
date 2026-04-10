@@ -14,9 +14,9 @@ struct TasksSectionView: View {
     
     var body: some View {
         Section("Tasks") {
-            if store.loadingState.tasks {
+            if store.tasksState.loadingState.isLoading {
                 ProgressView()
-            } else if store.tasks.isEmpty {
+            } else if store.tasksState.tasks.isEmpty {
                 VStack {
                     Text("You don’t have any tasks, just add a new one")
                         .foregroundStyle(.gray)
@@ -24,12 +24,13 @@ struct TasksSectionView: View {
                         .multilineTextAlignment(.center)
                 }
             } else {
-                ForEach(store.tasks, id: \.id) { task in
+                ForEach(store.tasksState.tasks, id: \.id) { task in
                     TaskListItem(
-                        showDetails: { store.send(.showTaskDetails(task)) },
-                        onEdit: { store.send(.showTaskDialog(task)) },
-                        onDelete: { store.send(.deleteTask(task)) }, unlock: { store.send(.unlockTask(task)) },
-                        task: task, isUnlocked: store.unlockedTasks.contains(task.id)
+                        showDetails: { store.send(.navigation(.showTaskDetails(task))) },
+                        onEdit: { store.send(.task(.showTaskDialog(task))) },
+                        onDelete: { store.send(.navigation(.deleteTaskConfirmation(task))) },
+                        unlock: { store.send(.task(.unlockTask(task))) },
+                        task: task, isUnlocked: store.tasksState.unlockedTasks.contains(task.id)
                     )
                 }
                 .listRowSeparator(.hidden)

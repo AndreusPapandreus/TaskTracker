@@ -116,7 +116,8 @@ let package = Package(
             name: "Storages",
             dependencies: [
                 "Domain",
-                "Encryption"
+                "Encryption",
+                .product(name: "FirebaseStorage", package: "firebase-ios-sdk")
             ]
         ),
         .target(

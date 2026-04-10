@@ -16,7 +16,7 @@ struct FloatingActionButton: View {
         VStack(spacing: 16) {
             if isExpanded {
                 Button {
-                    store.send(.showCategoryDialog(nil))
+                    store.send(.category(.showCategoryDialog(nil)))
                     isExpanded = false
                 } label: {
                     Label("Category", systemImage: "folder.badge.plus")
@@ -27,7 +27,7 @@ struct FloatingActionButton: View {
                 .transition(.move(edge: .bottom).combined(with: .opacity))
                 
                 Button {
-                    store.send(.showTaskDialog(nil))
+                    store.send(.task(.showTaskDialog(nil)))
                     isExpanded = false
                 } label: {
                     Label("Task", systemImage: "checklist")

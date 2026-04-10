@@ -34,7 +34,7 @@ public final class FirestoreRepository: TasksRepositoryProtocol, @unchecked Send
     var categoriesListener: (any ListenerRegistration)?
     
     private let db: Firestore
-    private let userId: () -> String?
+    public let userId: () -> String?
     private let encryptionClient: EncryptionClient
     private var allCategories: [TaskCategory] = []
     

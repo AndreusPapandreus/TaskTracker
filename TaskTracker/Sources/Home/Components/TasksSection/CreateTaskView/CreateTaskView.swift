@@ -27,6 +27,7 @@ public struct CreateTaskFeature {
     public enum Action: BindableAction, Equatable {
         case submit
         case cancel
+        case validate
         case binding(BindingAction<State>)
         case delegate(Delegate)
         
@@ -40,6 +41,11 @@ public struct CreateTaskFeature {
         BindingReducer()
         Reduce { state, action in
             switch action {
+            case .validate:
+                guard !state.task.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                    return .none
+                }
+                return .send(.submit)
             case .submit:
                 return .send(.delegate(.onSaved(task: state.task, shouldUpdate: state.originalTask != nil)))
             case .cancel:
@@ -66,7 +72,7 @@ struct CreateTaskView: View {
             List {
                 Section("Task") {
                     TextField(
-                        "Title",
+                        "Title*",
                         text: $store.task.title
                     )
                     
@@ -127,6 +133,18 @@ struct CreateTaskView: View {
                     }
                 }
                 
+                MediaSectionView(mediaItems: Binding(
+                    get: {
+                        store.task.mediaData?.items ?? []
+                    },
+                    set: { newValue in
+                        if store.task.mediaData == nil {
+                            store.task.mediaData = MediaInfo()
+                        }
+                        store.task.mediaData?.items = newValue
+                    }
+                ))
+                
                 if shouldShowSecurityBlock() {
                     Section("Security") {
                         Toggle("Protect with biometrics/passcode", isOn: $store.task.isProtected)
@@ -154,7 +172,7 @@ struct CreateTaskView: View {
             Spacer()
             
             Button(action: {
-                store.send(.submit)
+                store.send(.validate)
             }) {
                 Label("Save", systemImage: "checkmark")
                     .font(.headline)

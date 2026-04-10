@@ -9,41 +9,9 @@ import SwiftUI
 import ComposableArchitecture
 import Domain
 
-@Reducer
-public struct TaskDetailFeature : Sendable{
-    public init() {}
-    @ObservableState
-    public struct State: Equatable {
-        public init(task: Task) {
-            self.task = task
-        }
-        let task: Task
-    }
-    public enum Action: Equatable {
-        case deleteTask
-        case delegate(Delegate)
-        
-        public enum Delegate: Equatable {
-            case deleteTask(task: Task)
-            case editTask(task: Task)
-        }
-    }
-    
-    public var body: some ReducerOf<Self> {
-        Reduce { state, action in
-            switch action {
-            case .deleteTask:
-                return .run { [task = state.task] send in
-                    await send(.delegate(.deleteTask(task: task)))
-                }
-            default: return .none
-            }
-        }
-    }
-}
-
 struct TaskDetailView: View {
     @Bindable var store: StoreOf<TaskDetailFeature>
+    @State private var audioPlayerManager = AudioPlayerManager()
     
     var body: some View {
         List {
@@ -73,6 +41,87 @@ struct TaskDetailView: View {
                 Text("Information")
             }
             
+            if !(store.task.mediaData?.items ?? []).isEmpty {
+                Section {
+                    if let imagesData = store.task.mediaData?.items.filter({ $0.type == .image }), !imagesData.isEmpty {
+                        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
+                            ForEach(imagesData) { imageItem in
+                                if let uiImage = UIImage(contentsOfFile: localItemURL(from: imageItem.localFileName ?? "").path) {
+                                    Image(uiImage: uiImage)
+                                        .resizable()
+                                        .aspectRatio(1, contentMode: .fill)
+                                } else if let remoteURL = imageItem.remoteURL {
+                                    AsyncImage(url: remoteURL) { phase in
+                                        switch phase {
+                                        case .success(let image):
+                                            image
+                                                .resizable()
+                                                .aspectRatio(1, contentMode: .fill)
+                                            
+                                        case .failure(_):
+                                            Color.red.opacity(0.2)
+                                            
+                                        case .empty:
+                                            ProgressView()
+                                            
+                                        @unknown default:
+                                            EmptyView()
+                                        }
+                                    }
+                                    .clipped()
+                                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                                }
+                            }
+                        }
+                    }
+                    
+                    if let audioData = store.task.mediaData?.items.filter({ $0.type == .audio }), !audioData.isEmpty {
+                        VStack(spacing: 8) {
+                            ForEach(audioData) { audio in
+                                HStack {
+                                    Button {
+                                        audioPlayerManager.togglePlay(audio)
+                                    } label: {
+                                        Image(systemName: audioPlayerManager.currentAudioID == audio.id && audioPlayerManager.isPlaying ? "pause.circle.fill" : "play.circle.fill")
+                                            .font(.title2)
+                                    }
+                                    .buttonStyle(.plain)
+                                    
+                                    VStack(alignment: .leading) {
+                                        Text(audioPlayerManager.url(for: audio)?.lastPathComponent ?? "unknown")
+                                            .font(.subheadline)
+                                            .lineLimit(1)
+                                        
+                                        Text(formatDuration(audioPlayerManager.duration))
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                        
+                                        if audioPlayerManager.currentAudioID == audio.id {
+                                            Slider(
+                                                value: Binding(
+                                                    get: { audioPlayerManager.currentTime },
+                                                    set: { audioPlayerManager.seek(to: $0) }
+                                                ),
+                                                in: 0...(audioPlayerManager.duration)
+                                            )
+                                        }
+                                    }
+                                    
+                                    Spacer()
+                                }
+                                .padding(10)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 10)
+                                        .fill(Color.gray.opacity(0.1))
+                                )
+                            }
+                        }
+                    }
+                } header: {
+                    Text("Media")
+                }
+            }
+                        
             Section {
                 LabeledContent("Deadline") {
                     if let deadline = store.task.deadline {
@@ -103,8 +152,22 @@ struct TaskDetailView: View {
             }
             .disabled(store.task.createdAt == nil)
         }
+        .alert($store.scope(state: \.destination?.alert, action: \.destination.alert))
         .navigationTitle(store.task.title)
         .navigationBarTitleDisplayMode(.large)
+    }
+    
+    private func formatDuration(_ duration: TimeInterval) -> String {
+        let minutes = Int(duration) / 60
+        let seconds = Int(duration) % 60
+        return String(format: "%d:%02d", minutes, seconds)
+    }
+    
+    private func localItemURL(from fileName: String) -> URL {
+        FileManager.default
+            .urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("media", isDirectory: true)
+            .appendingPathComponent(fileName)
     }
 }
 

@@ -52,6 +52,42 @@ public final class CoreDataStorage: @unchecked Sendable {
             makeAttribute(name: "timestamp", type: .doubleAttributeType),
             makeAttribute(name: "wasDeleted", type: .booleanAttributeType)
         ]
+        
+        let mediaEntity = NSEntityDescription()
+        mediaEntity.name = "MediaEntity"
+        mediaEntity.managedObjectClassName = NSStringFromClass(MediaEntity.self)
+
+        mediaEntity.properties = [
+            makeAttribute(name: "id", type: .UUIDAttributeType),
+            makeAttribute(name: "localFileName", type: .stringAttributeType, optional: true),
+            makeAttribute(name: "remoteURL", type: .stringAttributeType, optional: true),
+            makeAttribute(name: "type", type: .stringAttributeType),
+            makeAttribute(name: "syncStatusRaw", type: .stringAttributeType),
+            makeAttribute(name: "timestamp", type: .doubleAttributeType)
+        ]
+        
+        let taskToMedia = NSRelationshipDescription()
+        taskToMedia.name = "media"
+        taskToMedia.destinationEntity = mediaEntity
+        taskToMedia.minCount = 0
+        taskToMedia.maxCount = 0
+        taskToMedia.deleteRule = .cascadeDeleteRule
+        taskToMedia.isOptional = true
+        taskToMedia.isOrdered = false
+        
+        let mediaToTask = NSRelationshipDescription()
+        mediaToTask.name = "task"
+        mediaToTask.destinationEntity = taskEntity
+        mediaToTask.minCount = 0
+        mediaToTask.maxCount = 1
+        mediaToTask.deleteRule = .nullifyDeleteRule
+        mediaToTask.isOptional = true
+        
+        taskToMedia.inverseRelationship = mediaToTask
+        mediaToTask.inverseRelationship = taskToMedia
+        
+        taskEntity.properties.append(taskToMedia)
+        mediaEntity.properties.append(mediaToTask)
 
         let categoryEntity = NSEntityDescription()
         categoryEntity.name = "CategoryEntity"
@@ -90,7 +126,7 @@ public final class CoreDataStorage: @unchecked Sendable {
         categoryEntity.properties.append(categoryToTasks)
 
         let model = NSManagedObjectModel()
-        model.entities = [taskEntity, categoryEntity]
+        model.entities = [taskEntity, categoryEntity, mediaEntity]
         return model
     }
     
@@ -206,8 +242,18 @@ public final class CoreDataStorage: @unchecked Sendable {
                 throw NSError(domain: "Missing payload", code: 404)
             }
             
-            let decrypted = try self.encryptionClient.decrypt(payload)
-            return try JSONDecoder().decode(Task.self, from: decrypted)
+            let decryptedPart = try self.encryptionClient.decrypt(payload)
+            var decryptedTask = try JSONDecoder().decode(Task.self, from: decryptedPart)
+            
+            if let category = entity.category {
+                decryptedTask.category = TaskCategory(entity: category)
+            }
+            
+            if let media = entity.media {
+                decryptedTask.mediaData = MediaInfo(items: media.map({ $0.getMediaItem() }))
+            }
+            
+            return decryptedTask
         }
     }
     
@@ -283,6 +329,7 @@ public final class CoreDataStorage: @unchecked Sendable {
             
             if let entity = try self.context.fetch(request).first {
                 entity.syncStatus = .pendingDelete
+                entity.media?.forEach({ $0.syncStatus = .pendingDelete })
                 try self.context.save()
             }
         }

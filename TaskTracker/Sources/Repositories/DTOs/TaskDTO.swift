@@ -14,6 +14,8 @@ public struct TaskDTO: Codable {
     var title: String
     var categoryId: String?
     var payload: Data
+    var imageURLs: [String]
+    var audioURLs: [String]
     var isProtected: Bool
     public var timestamp: Double
     public var isDeleted: Bool
@@ -23,6 +25,8 @@ public struct TaskDTO: Codable {
         title: String,
         categoryId: String? = nil,
         payload: Data,
+        imageURLs: [String] = [],
+        audioURLs: [String] = [],
         isProtected: Bool,
         timestamp: Double,
         isDeleted: Bool
@@ -31,16 +35,30 @@ public struct TaskDTO: Codable {
         self.title = title
         self.categoryId = categoryId
         self.payload = payload
+        self.imageURLs = imageURLs
+        self.audioURLs = audioURLs
         self.isProtected = isProtected
         self.timestamp = timestamp
         self.isDeleted = isDeleted
     }
     
     public init(using entity: TaskEntity) {
-        self.init(id: entity.id.uuidString, title: entity.title ?? "", categoryId: entity.category?.id.uuidString, payload: entity.payload ?? Data(), isProtected: entity.isProtected, timestamp: entity.timestamp, isDeleted: entity.wasDeleted)
+        let media = entity.media ?? []
+        
+        let imageURLs = media
+            .filter { $0.type == MediaType.image.rawValue }
+            .compactMap { $0.remoteURL }
+        
+        let audioURLs = media
+            .filter { $0.type == MediaType.audio.rawValue }
+            .compactMap { $0.remoteURL }
+        
+        self.init(id: entity.id.uuidString, title: entity.title ?? "", categoryId: entity.category?.id.uuidString, payload: entity.payload ?? Data(), imageURLs: imageURLs, audioURLs: audioURLs, isProtected: entity.isProtected, timestamp: entity.timestamp, isDeleted: entity.wasDeleted)
     }
     
     public func toRawTask() -> RawTask {
-        return RawTask(id: self.id, title: self.title, categoryId: self.categoryId, payload: self.payload, isProtected: self.isProtected, timestamp: self.timestamp, isDeleted: self.isDeleted)
+        let mediaItems = audioURLs.map({ MediaItem(localFileName: nil, remoteURL: URL(string: $0), type: .audio) }) + imageURLs.map({ MediaItem(localFileName: nil, remoteURL: URL(string: $0), type: .image) })
+        let mediaData = MediaInfo(items: mediaItems)
+        return RawTask(id: self.id, title: self.title, categoryId: self.categoryId, payload: self.payload, mediaData: mediaData, isProtected: self.isProtected, timestamp: self.timestamp, isDeleted: self.isDeleted)
     }
 }
